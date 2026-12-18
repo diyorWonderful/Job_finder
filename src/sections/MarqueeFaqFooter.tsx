@@ -3,10 +3,12 @@ import { motion } from 'motion/react';
 import { ArrowUp, ChevronDown, Moon, QrCode, Sun } from 'lucide-react';
 import {
   BOT_URL,
+  LEGAL_REVIEWED,
   SITE_CONFIG,
   SITE_VERSION,
-  SUPPORT_BOT_URL,
   SUPPORT_EMAIL,
+  SUPPORT_TELEGRAM_HANDLE,
+  SUPPORT_TELEGRAM_URL,
 } from '../config/site';
 import { useI18n } from '../i18n';
 import { useMotionMode } from '../motion/MotionProvider';
@@ -46,6 +48,10 @@ export const MarqueeFaqFooter: React.FC<MarqueeFaqFooterProps> = ({
   const hasBotUrl = Boolean(BOT_URL && BOT_URL.trim());
 
   const qrSvg = useMemo(() => (hasBotUrl ? buildQrSvgPath(BOT_URL) : null), [hasBotUrl]);
+  const resolvedSupportEmail = useMemo(() => {
+    const parts = SUPPORT_EMAIL.split('@');
+    return parts.length === 2 ? [parts[0], parts[1]].join('@') : SUPPORT_EMAIL;
+  }, []);
 
   useEffect(() => {
     const updateProgress = () => {
@@ -503,45 +509,29 @@ export const MarqueeFaqFooter: React.FC<MarqueeFaqFooterProps> = ({
               <div
                 className={`${
                   openAccordion.contact ? 'flex' : 'hidden'
-                } lg:flex flex-col gap-2.5 pb-3 lg:pb-0 text-sm`}
+                } lg:flex flex-col gap-1.5 pb-3 lg:pb-0 text-sm`}
               >
-                {SUPPORT_BOT_URL ? (
-                  <a
-                    href={SUPPORT_BOT_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="jf-footer-link jf-link-underline min-h-[44px] inline-flex items-center font-semibold text-[var(--text-secondary)] hover:text-[#17BEFF]"
-                  >
-                    {t.footer.supportBotLabel}
-                  </a>
-                ) : (
-                  <div className="text-xs text-[var(--text-muted)]">
-                    <span className="font-bold text-[var(--text-secondary)]">
-                      {t.footer.supportBotLabel}:
-                    </span>{' '}
-                    <span>{t.footer.botSoonLabel}</span>
-                  </div>
-                )}
+                <a
+                  href={SUPPORT_TELEGRAM_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="jf-footer-link jf-link-underline min-h-[44px] inline-flex items-center font-semibold text-[var(--text-secondary)] hover:text-[#17BEFF]"
+                >
+                  <span>
+                    {t.footer.supportBotLabel}:{' '}
+                    <span className="text-[var(--text-primary)]">@{SUPPORT_TELEGRAM_HANDLE}</span>
+                  </span>
+                </a>
 
-                {SUPPORT_EMAIL ? (
-                  <a
-                    href={`mailto:${SUPPORT_EMAIL}`}
-                    className="jf-footer-link jf-link-underline min-h-[44px] inline-flex items-center font-semibold text-[var(--text-secondary)] hover:text-[#17BEFF]"
-                  >
-                    {SUPPORT_EMAIL}
-                  </a>
-                ) : (
-                  <div className="text-xs text-[var(--text-muted)]">
-                    <span className="font-bold text-[var(--text-secondary)]">
-                      {t.footer.supportEmailLabel}:
-                    </span>{' '}
-                    <span>{t.footer.botSoonLabel}</span>
-                  </div>
-                )}
-
-                <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                  {t.footer.contactPending}
-                </p>
+                <a
+                  href={`mailto:${resolvedSupportEmail}`}
+                  className="jf-footer-link jf-link-underline min-h-[44px] inline-flex items-center font-semibold text-[var(--text-secondary)] hover:text-[#17BEFF] break-all"
+                >
+                  <span>
+                    {t.footer.supportEmailLabel}:{' '}
+                    <span className="text-[var(--text-primary)]">{resolvedSupportEmail}</span>
+                  </span>
+                </a>
 
                 <a
                   href="/support"
@@ -567,8 +557,8 @@ export const MarqueeFaqFooter: React.FC<MarqueeFaqFooterProps> = ({
           {/* Bottom Copyright, Version from package.json & Back to Top */}
           <div className="mt-4 pt-4 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <p className="text-xs text-[var(--text-muted)] tabular-nums">
-              © {currentYear} {t.footer.copyright} · {t.footer.versionLabel} v{SITE_VERSION} ·{' '}
-              {t.pages.legalBadge}
+              © {currentYear} {t.footer.copyright} · {t.footer.versionLabel} v{SITE_VERSION}
+              {!LEGAL_REVIEWED && ` · ${t.pages.legalBadge}`}
             </p>
 
             <button

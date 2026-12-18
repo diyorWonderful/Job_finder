@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { AlertTriangle, CheckCircle2, Plus, Search, X } from 'lucide-react';
 import { useI18n } from '../i18n';
@@ -32,6 +32,24 @@ export const RequestBoardSection: React.FC = () => {
 
   // 4-step Bottom-Sheet Wizard state
   const [sheetOpen, setSheetOpen] = useState(false);
+  const wizardTriggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!sheetOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSheetOpen(false);
+        wizardTriggerRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sheetOpen]);
+
+  const closeWizard = () => {
+    setSheetOpen(false);
+    wizardTriggerRef.current?.focus();
+  };
   const [step, setStep] = useState(0);
   const [draftCat, setDraftCat] = useState<CardCategory>('design');
   const [draftTitle, setDraftTitle] = useState('');
@@ -132,6 +150,10 @@ export const RequestBoardSection: React.FC = () => {
               <img
                 src="/brand/hero-requests-board.svg"
                 alt={t.board.boardCaption}
+                width={640}
+                height={420}
+                loading="lazy"
+                decoding="async"
                 className="w-full h-auto rounded-[14px]"
                 referrerPolicy="no-referrer"
               />
@@ -187,6 +209,7 @@ export const RequestBoardSection: React.FC = () => {
             </div>
 
             <button
+              ref={wizardTriggerRef}
               type="button"
               onClick={openWizard}
               data-testid="open-request-wizard"
@@ -307,7 +330,7 @@ export const RequestBoardSection: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => setSheetOpen(false)}
+                onClick={closeWizard}
                 aria-label={t.board.wizard.closeBtn}
                 className="w-11 h-11 rounded-full border border-[var(--border-subtle)] inline-flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
@@ -456,7 +479,7 @@ export const RequestBoardSection: React.FC = () => {
             <div className="mt-7 flex items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={() => (step === 0 ? setSheetOpen(false) : setStep((s) => s - 1))}
+                onClick={() => (step === 0 ? closeWizard() : setStep((s) => s - 1))}
                 className="px-5 py-2.5 min-h-[44px] rounded-full border border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
                 {step === 0 ? t.board.wizard.closeBtn : t.board.wizard.backBtn}

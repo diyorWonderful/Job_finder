@@ -32,11 +32,13 @@ export function measureStops(): Stop[] {
   const stops = Array.from(document.querySelectorAll<HTMLElement>('[data-section]'))
     .map((el) => {
       const id = el.dataset.section || 'hero';
-      const top = el.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.25;
+      const rect = el.getBoundingClientRect();
+      const center = rect.top + window.scrollY + rect.height * 0.5 - window.innerHeight * 0.5;
+      const rawP = id === 'hero' ? Math.min(0.05, Math.max(0, center / max)) : center / max;
       const cfg = STOP_CFG[id as SectionStopId] ?? { z: 0, mood: 1 };
       return {
         id,
-        p: Math.min(1, Math.max(0, top / max)),
+        p: Math.min(1, Math.max(0, rawP)),
         z: cfg.z,
         mood: cfg.mood,
       };

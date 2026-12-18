@@ -3,16 +3,26 @@ import pkg from '../../package.json';
 // Single source of truth for bot URL and site metadata
 export const BOT_URL = 'https://t.me/JobFinder_official_bot';
 
-// Owner contact fields (keep empty until confirmed; UI shows honest placeholder/support route)
-export const SUPPORT_BOT_URL = ''; // TODO owner
-export const SUPPORT_EMAIL = ''; // TODO owner
+// Publication & legal readiness flags
+export const LEGAL_REVIEWED = false;        // TODO owner: true только после юридической проверки документов
+export const INDEXING_ENABLED = false;      // TODO owner: true при публичном запуске
+export const SITE_URL = '';                 // TODO owner: https://<домен>
+
+// Owner contact fields
+export const SUPPORT_TELEGRAM_HANDLE = 'M1ZERExTG';
+export const SUPPORT_TELEGRAM_URL = `https://t.me/${SUPPORT_TELEGRAM_HANDLE}`;
+export const SUPPORT_EMAIL = 'jobfinderofficialbot@gmail.com';
 
 export const SITE_VERSION = pkg.version;
 
 export const SITE_CONFIG = {
   botUrl: BOT_URL,
-  supportBotUrl: SUPPORT_BOT_URL,
+  supportTelegramHandle: SUPPORT_TELEGRAM_HANDLE,
+  supportTelegramUrl: SUPPORT_TELEGRAM_URL,
   supportEmail: SUPPORT_EMAIL,
+  legalReviewed: LEGAL_REVIEWED,
+  indexingEnabled: INDEXING_ENABLED,
+  siteUrl: SITE_URL,
   version: SITE_VERSION,
   brandName: 'JobFinder',
   currentStage: 'L0' as 'L0' | 'L1' | 'L2' | 'L3',

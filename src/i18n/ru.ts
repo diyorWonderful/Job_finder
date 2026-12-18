@@ -49,6 +49,8 @@ export const ru = {
     title: 'Карта заработка',
     lead: 'Пять понятных шагов от первого профиля до реального портфолио без давления и гонки.',
     stepsCountLabel: 'шагов маршрута',
+    stepLabel: 'Шаг',
+    ofLabel: 'из',
     disclaimer:
       'На ступени обучения — опыт, сертификаты и портфолио; оплата подключается позже и только после проверки условий.',
     steps: [
@@ -498,8 +500,8 @@ export const ru = {
     controlsTitle: 'Настройки',
     backToTop: 'Наверх',
     logoFallbackAlt: 'Логотип JobFinder',
-    supportBotLabel: 'Бот поддержки',
-    supportEmailLabel: 'Email',
+    supportBotLabel: 'Поддержка в Telegram',
+    supportEmailLabel: 'Почта',
     contactPending: 'Будет добавлено перед открытым запуском (сейчас вход через официального бота).',
     goToSupport: 'Страница поддержки',
     versionLabel: 'Версия',
@@ -571,8 +573,76 @@ export const ru = {
       ],
     },
     support: {
-      title: 'Поддержка и демо-список ожидания',
-      subtitle: 'Если есть вопрос по бете L0 или идея для направления — напиши через бота или посмотри демо-форму ниже.',
+      metaTitle: 'Поддержка — JobFinder',
+      metaDescription: 'Поможем разобраться с сервисом, аккаунтом или подозрительным предложением. Связь в Telegram, по почте и форма жалобы.',
+      title: 'Поддержка',
+      subtitle: 'Поможем разобраться с сервисом, аккаунтом или подозрительным предложением.',
+      cards: {
+        telegramTitle: 'Написать в Telegram',
+        telegramDesc: 'Если нужен диалог по работе сервиса, доступу к бете или аккаунту.',
+        telegramAction: 'Открыть @M1ZERExTG',
+        emailTitle: 'Написать на почту',
+        emailDesc: 'Для подробных обращений, скриншотов и вопросов от родителей.',
+        emailAction: 'Написать письмо',
+        reportTitle: 'Сообщить об опасном предложении',
+        reportDesc: 'Если просят пароль, предоплату, доступ к устройству или уводят в другой чат.',
+        reportAction: 'Перейти к форме',
+      },
+      reportTitle: 'Сообщить об опасном предложении',
+      reportDesc: 'Если вам предложили «быстрый заработок» с предоплатой, передачей доступа к устройству или перепиской вне платформы — зафиксируйте обращение ниже или проверьте текст в Offer Scanner.',
+      reportActionScanner: 'Открыть Offer Scanner',
+      reportWarning: 'Не присылай пароли, коды из SMS, фото документов и данные карты.',
+      reportTypeLabel: 'Тип проблемы',
+      reportTypes: [
+        'Просят пароль или код из SMS',
+        'Просят предоплату или залог',
+        'Уводят в другой мессенджер',
+        'Давят или угрожают',
+        'Другое',
+      ],
+      reportDescLabel: 'Описание ситуации',
+      reportDescPlaceholder: 'Коротко опиши, что произошло и что показалось подозрительным...',
+      reportContactLabel: 'Контакт для ответа (необязательно)',
+      reportContactPlaceholder: '@username или email',
+      reportSendTelegram: 'Отправить в Telegram',
+      reportCopyBtn: 'Копировать текст',
+      reportCopiedBtn: 'Скопировано',
+      reportSendEmail: 'Отправить на почту',
+      reportEmailSubject: 'Жалоба на подозрительное предложение — JobFinder',
+      reportEmergency: 'Если тебе угрожает опасность прямо сейчас, обратись в местные экстренные службы.',
+      faqTitle: 'Частые вопросы',
+      faqItems: [
+        {
+          q: 'Как работает сервис JobFinder?',
+          a: 'Микрофриланс-платформа и Доска запросов в Telegram (бот + Mini App) для начинающих специалистов: первые учебные задания, портфолио и защита общения внутри платформы.',
+        },
+        {
+          q: 'Что значит «закрытая бета для 18+»?',
+          a: 'Сейчас идёт закрытая бета 18+ (ступень L0). Подростковые функции включаются по ступеням, по мере готовности: L1 (обучение и портфолио без денег), L2 (оплачиваемые задания с согласием опекуна).',
+        },
+        {
+          q: 'Как откликнуться на запрос?',
+          a: 'Отклик на Доске запросов занимает ≤ 3 касания с понятным ТЗ и проверкой правил внутри платформы.',
+        },
+        {
+          q: 'Что делает «Проверь предложение» и гарантирует ли он безопасность?',
+          a: 'Проверка работает полностью локально в браузере и учит замечать признаки обмана (предоплата, пароли, увод в сторонний чат). Она помогает оценить риски, но не заменяет внимательность и не гарантирует безопасность на 100%.',
+        },
+        {
+          q: 'Как сообщить об опасном предложении?',
+          a: 'Заполни форму выше на этой странице и отправь текст в Telegram поддержки (@M1ZERExTG) или на почту, либо останови диалог внутри платформы кнопкой «Мне некомфортно».',
+        },
+        {
+          q: 'Для родителей: как подключаются подростковые функции?',
+          a: 'Подростковые функции включаются по ступеням: на этапе L0–L1 денежные операции отключены, работает режим «Учёба прежде всего» и панель только для чтения. Этап L2 возможен только после юридической проверки и с согласия опекуна.',
+        },
+        {
+          q: 'Почему оплата подключается позже?',
+          a: 'На ступени обучения — опыт, сертификаты и портфолио; оплата подключается позже и только после проверки условий и юридической готовности.',
+        },
+      ],
+      bottomTitle: 'Документы платформы',
+      docPreparing: 'Документ в подготовке',
       waitlistTitle: 'Демо-форма интереса (без бэкенда)',
       waitlistNotice: 'Это демонстрационная форма без отправки на сервер. Мы не запрашиваем возраст, школу или домашний адрес.',
       waitlistRoleLabel: 'Кто вы',
@@ -581,9 +651,15 @@ export const ru = {
       waitlistSuccess: 'Демо-сообщение сформировано локально. Для реального входа используй Telegram-бота.',
       telegramBlockTitle: 'Вход в закрытую бету',
       telegramBlockDesc: 'Все актуальные вопросы и доступ к тесту L0 — внутри официального бота.',
-      reportTitle: 'Сообщить об опасном предложении',
-      reportDesc: 'Если вам предложили «быстрый заработок» с предоплатой, передачей доступа к устройству или перепиской вне платформы — зафиксируйте обращение через официального бота или проверьте текст в Offer Scanner.',
-      reportActionScanner: 'Открыть Offer Scanner',
+    },
+    notFound: {
+      metaTitle: 'Страница не найдена — JobFinder',
+      metaDescription: 'Запрошенная страница не найдена. Вернитесь на главную или откройте страницу поддержки JobFinder.',
+      code: '404',
+      title: 'Страница не найдена',
+      subtitle: 'Возможно, ссылка устарела или в адресе опечатка.',
+      backHome: 'На главную',
+      goSupport: 'Страница поддержки',
     },
   },
 } as const;
@@ -633,6 +709,8 @@ export type TranslationDict = {
     title: string;
     lead: string;
     stepsCountLabel: string;
+    stepLabel: string;
+    ofLabel: string;
     disclaimer: string;
     steps: readonly { title: string; desc: string }[];
   };
@@ -835,8 +913,41 @@ export type TranslationDict = {
     safety: { title: string; subtitle: string; sections: readonly { heading: string; body: string }[] };
     privacy: { title: string; subtitle: string; sections: readonly { heading: string; body: string }[] };
     support: {
+      metaTitle: string;
+      metaDescription: string;
       title: string;
       subtitle: string;
+      cards: {
+        telegramTitle: string;
+        telegramDesc: string;
+        telegramAction: string;
+        emailTitle: string;
+        emailDesc: string;
+        emailAction: string;
+        reportTitle: string;
+        reportDesc: string;
+        reportAction: string;
+      };
+      reportTitle: string;
+      reportDesc: string;
+      reportActionScanner: string;
+      reportWarning: string;
+      reportTypeLabel: string;
+      reportTypes: readonly string[];
+      reportDescLabel: string;
+      reportDescPlaceholder: string;
+      reportContactLabel: string;
+      reportContactPlaceholder: string;
+      reportSendTelegram: string;
+      reportCopyBtn: string;
+      reportCopiedBtn: string;
+      reportSendEmail: string;
+      reportEmailSubject: string;
+      reportEmergency: string;
+      faqTitle: string;
+      faqItems: readonly { q: string; a: string }[];
+      bottomTitle: string;
+      docPreparing: string;
       waitlistTitle: string;
       waitlistNotice: string;
       waitlistRoleLabel: string;
@@ -845,9 +956,15 @@ export type TranslationDict = {
       waitlistSuccess: string;
       telegramBlockTitle: string;
       telegramBlockDesc: string;
-      reportTitle: string;
-      reportDesc: string;
-      reportActionScanner: string;
+    };
+    notFound: {
+      metaTitle: string;
+      metaDescription: string;
+      code: string;
+      title: string;
+      subtitle: string;
+      backHome: string;
+      goSupport: string;
     };
   };
 };

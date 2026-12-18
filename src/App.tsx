@@ -21,6 +21,8 @@ import { AcademySection } from './sections/AcademySection';
 import { MarqueeFaqFooter } from './sections/MarqueeFaqFooter';
 import { CalmPages } from './pages/CalmPages';
 import { Debug3DOverlay } from './three/Debug3DOverlay';
+import { SeoHead } from './components/SeoHead';
+import { detectQualityTier } from './three/quality';
 
 const LazyScene3DBackground = React.lazy(() => import('./three/Scene3DBackground'));
 
@@ -42,6 +44,13 @@ const AppShell: React.FC = () => {
   const [scene3dMounted, setScene3dMounted] = useState(false);
   const [scene3dReady, setScene3dReady] = useState(false);
   const [footerCanvasMounted, setFooterCanvasMounted] = useState(false);
+  const [hydratedAfterPaint, setHydratedAfterPaint] = useState(false);
+  const [qualityTier] = useState(() => detectQualityTier());
+
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => setHydratedAfterPaint(true));
+    return () => window.cancelAnimationFrame(id);
+  }, []);
 
   useEffect(() => {
     return initScrollEngine(isReduced || isSafeMode);
@@ -85,11 +94,13 @@ const AppShell: React.FC = () => {
     smoothScrollTo('#roadmap');
   };
 
-  const canAttempt3D = isHome && isFull && !isSafeMode && hasWebGL;
+  const canAttempt3D =
+    hydratedAfterPaint && isHome && isFull && !isSafeMode && hasWebGL && qualityTier !== 'low';
   const shouldActivate3D = canAttempt3D && !footerNearView && !footerCanvasMounted;
 
   return (
     <div className="relative min-h-screen">
+      <SeoHead route={route} />
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-toast)] focus:px-4 focus:py-2 focus:rounded-full focus:bg-[#17BEFF] focus:text-[#020F4A] focus:font-bold"
@@ -117,7 +128,7 @@ const AppShell: React.FC = () => {
 
       <div
         aria-hidden="true"
-        className="fixed inset-0 film-grain opacity-60 pointer-events-none"
+        className="fixed inset-0 film-grain opacity-[0.38] pointer-events-none"
         style={{ zIndex: 'var(--z-grain)' }}
       />
 
@@ -173,7 +184,7 @@ const AppShell: React.FC = () => {
         </div>
       )}
 
-      <Debug3DOverlay />
+      {import.meta.env.DEV && <Debug3DOverlay />}
     </div>
   );
 };

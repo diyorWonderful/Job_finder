@@ -257,84 +257,215 @@ const HeroLensStation: React.FC<{
   );
 };
 
-const EarnPathStation: React.FC<{
+const CONSTELLATION_ANCHORS: { pt: THREE.Vector3; tApprox: number; station: string }[] = [
+  { pt: new THREE.Vector3(1.85, -0.35, 0), tApprox: 0.0, station: 'hero' },
+  { pt: new THREE.Vector3(-2.75, 1.35, -6.2), tApprox: 0.14, station: 'earn' },
+  { pt: new THREE.Vector3(-3.25, 0.55, -7.1), tApprox: 0.21, station: 'earn' },
+  { pt: new THREE.Vector3(-2.55, -0.25, -8.0), tApprox: 0.28, station: 'earn' },
+  { pt: new THREE.Vector3(-3.05, -1.0, -8.9), tApprox: 0.35, station: 'earn' },
+  { pt: new THREE.Vector3(-2.35, -1.55, -9.8), tApprox: 0.42, station: 'earn' },
+  { pt: new THREE.Vector3(-2.85, 0.85, -15.4), tApprox: 0.56, station: 'board' },
+  { pt: new THREE.Vector3(2.35, 0.15, -22.0), tApprox: 0.72, station: 'scanner' },
+  { pt: new THREE.Vector3(2.35, 0.1, -26.0), tApprox: 0.84, station: 'safety' },
+  { pt: new THREE.Vector3(-1.9, 0.15, -32.0), tApprox: 0.98, station: 'finale' },
+];
+
+const stationEntranceState: Record<string, { triggered: boolean; boost: number; lastIdx: number }> = {
+  board: { triggered: false, boost: 0, lastIdx: 0 },
+  scanner: { triggered: false, boost: 0, lastIdx: 0 },
+  safety: { triggered: false, boost: 0, lastIdx: 0 },
+  finale: { triggered: false, boost: 0, lastIdx: 0 },
+};
+
+const ConstellationPath: React.FC<{
   tier: QualityTier;
   materials: SharedSceneMaterials;
 }> = ({ tier, materials }) => {
-  const { camera } = useThree();
-  const groupRef = useRef<THREE.Group>(null);
-  const nodesRef = useRef<(THREE.Mesh | null)[]>([]);
-  const stationZ = STOP_CFG.earn.z - 6; // -8
+  const pulseRef = useRef<THREE.Mesh>(null);
+  const nodeRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const nodeMatsRef = useRef<THREE.MeshStandardMaterial[]>([]);
+  const activeIdxRef = useRef<number>(0);
+  const pulseAnimRef = useRef<{ active: boolean; fromT: number; toT: number; elapsed: number }>({
+    active: false,
+    fromT: 0,
+    toT: 0.14,
+    elapsed: 0,
+  });
 
-  const { tubeGeo, rimGeo, points } = useMemo(() => {
-    const pts = [
-      new THREE.Vector3(-3.2, -1.5, 2.2),
-      new THREE.Vector3(-1.4, -0.35, 0.9),
-      new THREE.Vector3(0.4, 0.55, -0.2),
-      new THREE.Vector3(2.1, -0.4, -1.5),
-      new THREE.Vector3(3.3, 1.05, -2.6),
-    ];
-    const curve = new THREE.CatmullRomCurve3(pts);
+  const tubularSegments = tier === 'low' ? 96 : 160;
+  const radialSegments = tier === 'low' ? 8 : 12;
+
+  const { curve, activeTubeGeo, guideTubeGeo, guideMat, pulseMat, totalIndices, nodeTs } = useMemo(() => {
+    const pts = CONSTELLATION_ANCHORS.map((a) => a.pt);
+    const c = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.45);
+    const activeGeo = new THREE.TubeGeometry(c, tubularSegments, 0.048, radialSegments, false);
+    const guideGeo = new THREE.TubeGeometry(c, Math.floor(tubularSegments * 0.6), 0.022, 6, false);
+    const gMat = new THREE.MeshBasicMaterial({
+      color: '#6BE3FF',
+      transparent: true,
+      opacity: 0.18,
+      depthWrite: false,
+    });
+    const pMat = new THREE.MeshBasicMaterial({
+      color: '#FFFFFF',
+      transparent: true,
+      opacity: 0.95,
+    });
+    const idxCount = activeGeo.index ? activeGeo.index.count : activeGeo.attributes.position.count;
+    const nTs = CONSTELLATION_ANCHORS.map((a) => a.tApprox);
+
     return {
-      tubeGeo: new THREE.TubeGeometry(curve, tier === 'low' ? 36 : 64, 0.11, 14, false),
-      rimGeo: new THREE.TubeGeometry(curve, tier === 'low' ? 36 : 64, 0.035, 10, false),
-      points: pts,
+      curve: c,
+      activeTubeGeo: activeGeo,
+      guideTubeGeo: guideGeo,
+      guideMat: gMat,
+      pulseMat: pMat,
+      totalIndices: idxCount,
+      nodeTs: nTs,
     };
-  }, [tier]);
+  }, [tubularSegments, radialSegments]);
+
+  const nodeMats = useMemo(() => {
+    const created = CONSTELLATION_ANCHORS.map(
+      () =>
+        new THREE.MeshStandardMaterial({
+          color: '#6BE3FF',
+          emissive: '#17BEFF',
+          emissiveIntensity: 0.75,
+          roughness: 0.2,
+          metalness: 0.5,
+          transparent: true,
+          opacity: 0.35,
+        })
+    );
+    nodeMatsRef.current = created;
+    return created;
+  }, []);
 
   useEffect(() => {
     return () => {
-      tubeGeo.dispose();
-      rimGeo.dispose();
+      activeTubeGeo.dispose();
+      guideTubeGeo.dispose();
+      guideMat.dispose();
+      pulseMat.dispose();
+      nodeMats.forEach((m) => m.dispose());
     };
-  }, [tubeGeo, rimGeo]);
+  }, [activeTubeGeo, guideTubeGeo, guideMat, pulseMat, nodeMats]);
 
-  const visiblePoints = tier === 'low' ? [points[0], points[2], points[4]] : points;
-
-  useFrame((state, rawDelta) => {
+  useFrame((_, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
-    const speed = worldState.mood;
-    const t = state.clock.elapsedTime;
-    const f = computeVisibilityFactor(camera.position.z, stationZ, 12, 18);
-    const visible = f > 0.01;
-    setGroupVisibleState('EarnPath', visible);
+    const progress = THREE.MathUtils.clamp(worldState.pathProgress || scrollState.p, 0, 1);
 
-    if (groupRef.current) {
-      groupRef.current.visible = visible;
-      groupRef.current.scale.setScalar(Math.max(0.0001, f));
-      groupRef.current.position.y = Math.sin(t * 0.45) * 0.14 * speed;
-      groupRef.current.rotation.z = THREE.MathUtils.damp(
-        groupRef.current.rotation.z,
-        Math.sin(t * 0.3) * 0.04 * speed,
-        3,
+    // Progressive drawRange along the unified CatmullRomCurve3
+    const segmentUnit = radialSegments * 6;
+    const rawCount = Math.floor(totalIndices * Math.max(0.02, progress));
+    const alignedCount = Math.min(totalIndices, Math.ceil(rawCount / segmentUnit) * segmentUnit);
+    activeTubeGeo.setDrawRange(0, alignedCount);
+
+    setGroupVisibleState('EarnPath', progress >= 0.05 && progress <= 0.48);
+
+    // Determine current active node index along the path
+    let currentIdx = 0;
+    for (let i = 0; i < nodeTs.length; i++) {
+      if (progress + 0.025 >= nodeTs[i]) {
+        currentIdx = i;
+      }
+    }
+
+    // Spawn one-shot ~0.9s light pulse when advancing to a new node
+    if (currentIdx > activeIdxRef.current) {
+      const fromT = nodeTs[activeIdxRef.current] ?? 0;
+      const toT = nodeTs[currentIdx] ?? progress;
+      pulseAnimRef.current = {
+        active: true,
+        fromT,
+        toT,
+        elapsed: 0,
+      };
+    }
+    activeIdxRef.current = currentIdx;
+
+    // Update one-time station entrances (do not repeat until user leaves past neighboring station)
+    const stationIdxMap: Record<string, number> = { board: 6, scanner: 7, safety: 8, finale: 9 };
+    Object.entries(stationIdxMap).forEach(([key, sIdx]) => {
+      const st = stationEntranceState[key];
+      if (!st) return;
+      if (Math.abs(currentIdx - sIdx) >= 2) {
+        st.triggered = false;
+      }
+      if (!st.triggered && currentIdx >= sIdx) {
+        st.triggered = true;
+        st.boost = 1;
+      }
+      st.boost = THREE.MathUtils.damp(st.boost, 0, 4.5, dt);
+    });
+
+    // Update nodes: passed = lit, current = softly highlighted, future = dimmed (0.28..0.38)
+    nodeRefs.current.forEach((mesh, idx) => {
+      const mat = nodeMatsRef.current[idx];
+      if (!mesh || !mat) return;
+      if (idx === 0) {
+        mesh.visible = false;
+        return;
+      }
+      const isPassed = idx < currentIdx;
+      const isCurrent = idx === currentIdx;
+      const targetOpacity = isCurrent ? 1.0 : isPassed ? 0.88 : 0.32;
+      const targetScale = isCurrent ? 1.24 : isPassed ? 1.0 : 0.78;
+
+      mat.opacity = THREE.MathUtils.damp(mat.opacity, targetOpacity, 6, dt);
+      mat.emissiveIntensity = THREE.MathUtils.damp(
+        mat.emissiveIntensity,
+        isCurrent ? 1.15 : isPassed ? 0.78 : 0.25,
+        6,
         dt
       );
-    }
-    if (visible) {
-      nodesRef.current.forEach((mesh, idx) => {
-        if (!mesh) return;
-        const pulse = 1 + Math.sin(t * 1.4 + idx * 0.9) * 0.12 * speed;
-        mesh.scale.setScalar(pulse);
-      });
+      const nextScale = THREE.MathUtils.damp(mesh.scale.x, targetScale, 7, dt);
+      mesh.scale.setScalar(nextScale);
+    });
+
+    // Animate 0.9s pulse sphere along curve
+    if (pulseRef.current) {
+      const pAnim = pulseAnimRef.current;
+      if (pAnim.active) {
+        pAnim.elapsed += dt;
+        const k = Math.min(1, pAnim.elapsed / 0.9);
+        const eased = k * k * (3 - 2 * k);
+        const tCurve = THREE.MathUtils.lerp(pAnim.fromT, pAnim.toT, eased);
+        const pos = curve.getPointAt(THREE.MathUtils.clamp(tCurve, 0, 1));
+        pulseRef.current.position.copy(pos);
+        pulseRef.current.visible = true;
+        pulseRef.current.scale.setScalar(1 + Math.sin(k * Math.PI) * 0.6);
+        if (k >= 1) {
+          pAnim.active = false;
+          pulseRef.current.visible = false;
+        }
+      } else {
+        pulseRef.current.visible = false;
+      }
     }
   });
 
   return (
-    <group ref={groupRef} name="EarnPath" position={[0, 0, stationZ]}>
-      <mesh geometry={tubeGeo} material={materials.cheapGlass} />
-      <mesh geometry={rimGeo} material={materials.tubeCore} />
-      {visiblePoints.map((pt, idx) => (
+    <group name="ConstellationPath">
+      <mesh geometry={guideTubeGeo} material={guideMat} />
+      <mesh geometry={activeTubeGeo} material={materials.tubeCore} />
+      {CONSTELLATION_ANCHORS.map((anchor, idx) => (
         <mesh
           key={idx}
           ref={(el) => {
-            nodesRef.current[idx] = el;
+            nodeRefs.current[idx] = el;
           }}
-          position={[pt.x, pt.y, pt.z]}
-          material={materials.glowRim}
+          position={[anchor.pt.x, anchor.pt.y, anchor.pt.z]}
+          material={nodeMats[idx]}
+          visible={idx > 0}
         >
-          <sphereGeometry args={[tier === 'low' ? 0.18 : 0.21, 18, 14]} />
+          <sphereGeometry args={[tier === 'low' ? 0.14 : 0.17, 16, 12]} />
         </mesh>
       ))}
+      <mesh ref={pulseRef} visible={false} material={pulseMat}>
+        <sphereGeometry args={[0.16, 14, 12]} />
+      </mesh>
     </group>
   );
 };
@@ -399,8 +530,9 @@ const BoardCardsStation: React.FC<{
     setGroupVisibleState('BoardCards', visible);
 
     if (stationGroupRef.current) {
+      const entranceBoost = 1 + (stationEntranceState.board?.boost ?? 0) * 0.14;
       stationGroupRef.current.visible = visible;
-      stationGroupRef.current.scale.setScalar(Math.max(0.0001, f));
+      stationGroupRef.current.scale.setScalar(Math.max(0.0001, f * entranceBoost));
     }
 
     if (visible) {
@@ -457,8 +589,9 @@ const ScannerRingsStation: React.FC<{
     setGroupVisibleState('ScannerRings', visible);
 
     if (groupRef.current) {
+      const entranceBoost = 1 + (stationEntranceState.scanner?.boost ?? 0) * 0.15;
       groupRef.current.visible = visible;
-      groupRef.current.scale.setScalar(Math.max(0.0001, baseScale * f));
+      groupRef.current.scale.setScalar(Math.max(0.0001, baseScale * f * entranceBoost));
       groupRef.current.rotation.y = -0.25 + Math.sin(state.clock.elapsedTime * 0.35) * 0.08 * speed;
     }
     if (visible && sweepRef.current) {
@@ -524,8 +657,9 @@ const SafetyShieldStation: React.FC<{
     setGroupVisibleState('SafetyShield', visible);
 
     if (groupRef.current) {
+      const entranceBoost = 1 + (stationEntranceState.safety?.boost ?? 0) * 0.12;
       groupRef.current.visible = visible;
-      groupRef.current.scale.setScalar(Math.max(0.0001, baseScale * f));
+      groupRef.current.scale.setScalar(Math.max(0.0001, baseScale * f * entranceBoost));
       groupRef.current.rotation.y = THREE.MathUtils.damp(
         groupRef.current.rotation.y,
         -0.18 + Math.sin(t * 0.35) * 0.05 * speed,
@@ -573,8 +707,9 @@ const FinaleLensStation: React.FC<{
     setGroupVisibleState('FinaleLens', visible);
 
     if (groupRef.current) {
+      const entranceBoost = 1 + (stationEntranceState.finale?.boost ?? 0) * 0.16;
       groupRef.current.visible = visible;
-      groupRef.current.scale.setScalar(Math.max(0.0001, baseScale * f));
+      groupRef.current.scale.setScalar(Math.max(0.0001, baseScale * f * entranceBoost));
       groupRef.current.rotation.y = THREE.MathUtils.damp(
         groupRef.current.rotation.y,
         THREE.MathUtils.clamp(0.14 + Math.sin(t * 0.5) * 0.08 * speed, -MAX_TILT_Y, MAX_TILT_Y),
@@ -623,7 +758,7 @@ export default function World({ tier, isSoftwareGl, materials }: WorldProps) {
   return (
     <group name="jobfinder-world">
       <HeroLensStation tier={tier} isSoftwareGl={isSoftwareGl} materials={materials} />
-      <EarnPathStation tier={tier} materials={materials} />
+      <ConstellationPath tier={tier} materials={materials} />
       <BoardCardsStation tier={tier} materials={materials} />
       <ScannerRingsStation tier={tier} materials={materials} />
       <SafetyShieldStation tier={tier} materials={materials} />

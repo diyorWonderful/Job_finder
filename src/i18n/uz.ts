@@ -50,6 +50,8 @@ export const uz: TranslationDict = {
     title: 'Tajriba va daromad xaritasi', // needs_review
     lead: 'Birinchi profildan haqiqiy portfoliogacha bosimsiz 5 aniq qadam.', // needs_review
     stepsCountLabel: 'yo‘l qadami', // needs_review
+    stepLabel: 'Qadam',
+    ofLabel: 'dan',
     disclaimer:
       'O‘quv bosqichida — tajriba, sertifikatlar va portfolio; to‘lovlar keyinroq va faqat shartlar tekshirilgandan so‘ng ulanadi.', // needs_review
     steps: [
@@ -499,8 +501,8 @@ export const uz: TranslationDict = {
     controlsTitle: 'Sozlamalar',
     backToTop: 'Yuqoriga',
     logoFallbackAlt: 'JobFinder logotipi',
-    supportBotLabel: 'Yordam boti',
-    supportEmailLabel: 'Email',
+    supportBotLabel: 'Telegramda qo‘llab-quvvatlash',
+    supportEmailLabel: 'Pochta',
     contactPending: 'Ochiq ishga tushirishdan oldin qo‘shiladi (hozir kirish rasmiy bot orqali).',
     goToSupport: 'Qo‘llab-quvvatlash sahifasi',
     versionLabel: 'Versiya',
@@ -572,8 +574,76 @@ export const uz: TranslationDict = {
       ],
     },
     support: {
-      title: 'Qo‘llab-quvvatlash va kutish ro‘yxati demosi', // needs_review
-      subtitle: 'L0 beta bo‘yicha savolingiz yoki yo‘nalish uchun g‘oyangiz bo‘lsa — bot orqali yozing yoki quyidagi demo-shaklni ko‘ring.', // needs_review
+      metaTitle: 'Qo‘llab-quvvatlash — JobFinder',
+      metaDescription: 'Servis, akkaunt yoki shubhali taklif bilan bog‘liq masalada yordam beramiz. Telegram, pochta va shikoyat shakli.',
+      title: 'Qo‘llab-quvvatlash',
+      subtitle: 'Servis, akkaunt yoki shubhali taklif bilan bog‘liq masalada yordam beramiz.',
+      cards: {
+        telegramTitle: 'Telegramga yozish',
+        telegramDesc: 'Servis ishi, betaga kirish yoki akkaunt bo‘yicha tezkor muloqot uchun.',
+        telegramAction: '@M1ZERExTG ni ochish',
+        emailTitle: 'Pochtaga yozish',
+        emailDesc: 'Batafsil murojaatlar, skrinshotlar va ota-onalar savollari uchun.',
+        emailAction: 'Xat yozish',
+        reportTitle: 'Xavfli taklif haqida xabar berish',
+        reportDesc: 'Agar parol, oldindan to‘lov, qurilmaga kirish so‘ralsa yoki boshqa chatga chaqirilsa.',
+        reportAction: 'Shaklga o‘tish',
+      },
+      reportTitle: 'Xavfli taklif haqida xabar berish',
+      reportDesc: 'Agar sizga oldindan to‘lov, qurilmaga kirish huquqi yoki platformadan tashqarida muloqot taklif qilingan bo‘lsa — quyidagi shakl orqali xabar bering yoki matnni Offer Scannerda tekshiring.',
+      reportActionScanner: 'Offer Scannerni ochish',
+      reportWarning: 'Parollar, SMS-kodlar, hujjat rasmlari va karta ma’lumotlarini yubormang.',
+      reportTypeLabel: 'Muammo turi',
+      reportTypes: [
+        'Parol yoki SMS-kod so‘rashmoqda',
+        'Oldindan to‘lov yoki garov so‘rashmoqda',
+        'Boshqa messenjerga olib chiqishmoqda',
+        'Bosim o‘tkazishmoqda yoki tahdid qilishmoqda',
+        'Boshqa',
+      ],
+      reportDescLabel: 'Vaziyat tavsifi',
+      reportDescPlaceholder: 'Nima bo‘lganini va aynan nima shubhali tuyulganini qisqacha yozing...',
+      reportContactLabel: 'Javob uchun kontakt (ixtiyoriy)',
+      reportContactPlaceholder: '@username yoki email',
+      reportSendTelegram: 'Telegramga yuborish',
+      reportCopyBtn: 'Matnni nusxalash',
+      reportCopiedBtn: 'Nusxalandi',
+      reportSendEmail: 'Pochtaga yuborish',
+      reportEmailSubject: 'Shubhali taklif bo‘yicha murojaat — JobFinder',
+      reportEmergency: 'Agar hozir sizga xavf tahdid solayotgan bo‘lsa, mahalliy favqulodda xizmatlarga murojaat qiling.',
+      faqTitle: 'Ko‘p beriladigan savollar',
+      faqItems: [
+        {
+          q: 'JobFinder servisi qanday ishlaydi?',
+          a: 'Yangi boshlovchilar uchun Telegramdagi (bot + Mini App) mikrofrilans-platforma va So‘rovlar doskasi: ilk o‘quv topshiriqlari, portfolio va platforma ichida himoyalangan muloqot.',
+        },
+        {
+          q: '«18+ uchun yopiq beta» nimani anglatadi?',
+          a: 'Hozir 18+ uchun yopiq beta (L0 bosqichi) ketmoqda. O‘smirlar funksiyalari tayyor bo‘lishiga qarab bosqichma-bosqich yoqiladi: L1 (pulsiz o‘qish va portfolio), L2 (vasiy roziligi bilan haq to‘lanadigan vazifalar).',
+        },
+        {
+          q: 'So‘rovga qanday javob berish mumkin?',
+          a: 'So‘rovlar doskasida javob berish aniq vazifa va platforma ichidagi qoidalar tekshiruvi bilan ≤ 3 bosishda amalga oshadi.',
+        },
+        {
+          q: '«Taklifni tekshir» nima qiladi va u xavfsizlikni kafolatlaydimi?',
+          a: 'Tekshiruv to‘liq brauzerda lokal ishlaydi va firibgarlik belgilarini (oldindan to‘lov, parollar, tashqi chatga o‘tish) payqashni o‘rgatadi. U xavflarni baholashga yordam beradi, lekin hushyorlik o‘rnini bosmaydi va 100% kafolat bermaydi.',
+        },
+        {
+          q: 'Xavfli taklif haqida qanday xabar berish mumkin?',
+          a: 'Ushbu sahifadagi shaklni to‘ldirib matnni qo‘llab-quvvatlash Telegramiga (@M1ZERExTG) yoki pochtaga yuboring, yoxud platforma ichida «Menga noqulay» tugmasi bilan suhbatni to‘xtating.',
+        },
+        {
+          q: 'Ota-onalar uchun: o‘smirlar funksiyalari qanday ulanadi?',
+          a: 'O‘smirlar funksiyalari bosqichma-bosqich yoqiladi: L0–L1 bosqichlarida pul operatsiyalari o‘chirilgan, «Avvalo o‘qish» rejimi va faqat o‘qish paneli ishlaydi. L2 bosqichi faqat yuridik tekshiruv va vasiy roziligi bilan mumkin.',
+        },
+        {
+          q: 'Nega to‘lovlar keyinroq ulanadi?',
+          a: 'O‘quv bosqichida — tajriba, sertifikatlar va portfolio; to‘lovlar keyinroq va faqat shartlar hamda yuridik tayyorgarlik tekshirilgandan so‘ng ulanadi.',
+        },
+      ],
+      bottomTitle: 'Platforma hujjatlari',
+      docPreparing: 'Hujjat tayyorlanmoqda',
       waitlistTitle: 'Qiziqish bildirish demo-shakli (bekendsiz)', // needs_review
       waitlistNotice: 'Bu serverga yuborilmaydigan namoyish shakli. Biz yosh, maktab yoki uy manzilini so‘ramaymiz.', // needs_review
       waitlistRoleLabel: 'Kimsiz', // needs_review
@@ -582,9 +652,15 @@ export const uz: TranslationDict = {
       waitlistSuccess: 'Demo-xabar lokal shakllantirildi. Haqiqiy kirish uchun Telegram-botdan foydalaning.', // needs_review
       telegramBlockTitle: 'Yopiq betaga kirish',
       telegramBlockDesc: 'Barcha dolzarb savollar va L0 sinoviga kirish — rasmiy bot ichida.',
-      reportTitle: 'Xavfli taklif haqida xabar berish',
-      reportDesc: 'Agar sizga oldindan to‘lov, qurilmaga kirish huquqi yoki platformadan tashqarida muloqot taklif qilingan bo‘lsa — rasmiy bot orqali xabar bering yoki matnni Offer Scanner orqali tekshiring.',
-      reportActionScanner: 'Offer Scannerni ochish',
+    },
+    notFound: {
+      metaTitle: 'Sahifa topilmadi — JobFinder',
+      metaDescription: 'So‘ralgan sahifa topilmadi. Bosh sahifaga qayting yoki JobFinder qo‘llab-quvvatlash sahifasini oching.',
+      code: '404',
+      title: 'Sahifa topilmadi',
+      subtitle: 'Ehtimol, havola eskirgan yoki manzilda xatolik bor.',
+      backHome: 'Bosh sahifaga',
+      goSupport: 'Qo‘llab-quvvatlash sahifasi',
     },
   },
 };

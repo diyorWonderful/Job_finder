@@ -4,7 +4,9 @@ import { worldState } from './CameraRig';
 
 interface DebugSnapshot {
   p: string;
+  earnStep: string;
   station: string;
+  pathProgress: string;
   groups: string;
   webglCount: number;
 }
@@ -17,7 +19,9 @@ export const Debug3DOverlay: React.FC = () => {
 
   const [snap, setSnap] = useState<DebugSnapshot>({
     p: '0.000',
+    earnStep: '0.00',
     station: 'hero',
+    pathProgress: '0%',
     groups: '',
     webglCount: 0,
   });
@@ -30,7 +34,9 @@ export const Debug3DOverlay: React.FC = () => {
       const groups = Array.from(worldState.visibleGroups).sort().join(', ') || 'none';
       setSnap({
         p: scrollState.p.toFixed(3),
+        earnStep: scrollState.earnStep.toFixed(2),
         station: worldState.station,
+        pathProgress: `${Math.round(worldState.pathProgress * 100)}%`,
         groups,
         webglCount: count,
       });
@@ -51,7 +57,9 @@ export const Debug3DOverlay: React.FC = () => {
       className="fixed bottom-4 left-4 max-w-[min(100vw-2rem,24rem)] px-3.5 py-2.5 rounded-xl border border-[#17BEFF]/50 bg-[#020F4A]/92 text-[#F4F8FF] text-xs font-mono leading-relaxed shadow-xl pointer-events-none select-text"
     >
       <div>p: {snap.p}</div>
+      <div>earnStep: {snap.earnStep}</div>
       <div>station: {snap.station}</div>
+      <div>path: {snap.pathProgress}</div>
       <div>groups: {snap.groups}</div>
       <div>__jfWebglCount: {snap.webglCount}</div>
     </aside>

@@ -70,7 +70,7 @@ export const DARK_PALETTES: Record<SectionPaletteKey, PalettePreset> = {
     cDistance: 3.4,
     calmStatic: false,
     cssBackground:
-      'radial-gradient(1100px 760px at 78% 18%, rgba(23, 190, 255, 0.3), transparent), linear-gradient(140deg, #0A56F0 0%, #0238B4 52%, #021A6E 100%)',
+      'radial-gradient(1100px 760px at 78% 18%, rgba(23, 190, 255, 0.16), transparent), linear-gradient(140deg, #0A56F0 0%, #0238B4 52%, #021A6E 100%)',
     tintCss: 'rgba(3, 38, 128, 0.66)',
     tintBorderCss: 'rgba(23, 190, 255, 0.36)',
     tintGlowCss: 'rgba(107, 227, 255, 0.26)',
@@ -110,7 +110,7 @@ export const DARK_PALETTES: Record<SectionPaletteKey, PalettePreset> = {
     cDistance: 3.9,
     calmStatic: false,
     cssBackground:
-      'radial-gradient(1000px 720px at 74% 32%, rgba(23, 190, 255, 0.16), transparent), linear-gradient(160deg, #03237B 0%, #021862 55%, #020F4A 100%)',
+      'radial-gradient(1000px 720px at 74% 32%, rgba(23, 190, 255, 0.09), transparent), linear-gradient(160deg, #03237B 0%, #021862 55%, #020F4A 100%)',
     tintCss: 'rgba(2, 20, 80, 0.74)',
     tintBorderCss: 'rgba(107, 227, 255, 0.2)',
     tintGlowCss: 'rgba(23, 190, 255, 0.14)',
@@ -193,7 +193,7 @@ export const LIGHT_PALETTES: Record<SectionPaletteKey, PalettePreset> = {
     cDistance: 3.4,
     calmStatic: false,
     cssBackground:
-      'radial-gradient(1100px 760px at 78% 18%, rgba(23, 190, 255, 0.24), transparent), linear-gradient(140deg, #EAF4FF 0%, #D9ECFF 55%, #C9E2FF 100%)',
+      'radial-gradient(1100px 760px at 78% 18%, rgba(23, 190, 255, 0.14), transparent), linear-gradient(140deg, #EAF4FF 0%, #D9ECFF 55%, #C9E2FF 100%)',
     tintCss: 'rgba(232, 245, 255, 0.8)',
     tintBorderCss: 'rgba(23, 190, 255, 0.34)',
     tintGlowCss: 'rgba(23, 190, 255, 0.2)',
@@ -233,7 +233,7 @@ export const LIGHT_PALETTES: Record<SectionPaletteKey, PalettePreset> = {
     cDistance: 3.9,
     calmStatic: false,
     cssBackground:
-      'radial-gradient(1000px 720px at 74% 32%, rgba(23, 190, 255, 0.12), transparent), linear-gradient(160deg, #EEF4FF 0%, #E4EEFF 55%, #DAE8FF 100%)',
+      'radial-gradient(1000px 720px at 74% 32%, rgba(23, 190, 255, 0.07), transparent), linear-gradient(160deg, #EEF4FF 0%, #E4EEFF 55%, #DAE8FF 100%)',
     tintCss: 'rgba(244, 248, 255, 0.82)',
     tintBorderCss: 'rgba(10, 86, 240, 0.2)',
     tintGlowCss: 'rgba(23, 190, 255, 0.12)',

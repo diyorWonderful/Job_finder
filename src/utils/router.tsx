@@ -7,7 +7,7 @@ const VALID_ROUTES: readonly AppRoute[] = ['/', '/rules', '/safety', '/privacy',
 
 function parseRoute(pathname: string): AppRoute {
   const normalized = pathname.replace(/\/+$/, '') || '/';
-  return (VALID_ROUTES.includes(normalized as AppRoute) ? normalized : '/') as AppRoute;
+  return (VALID_ROUTES.includes(normalized as AppRoute) ? normalized : '/404') as AppRoute;
 }
 
 interface RouterContextValue {

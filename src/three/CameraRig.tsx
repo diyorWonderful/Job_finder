@@ -10,6 +10,7 @@ export const worldState = {
   lastPointerAt: 0,
   station: 'hero',
   cameraZ: 6,
+  pathProgress: 0,
   visibleGroups: new Set<string>(),
 };
 
@@ -66,11 +67,18 @@ export default function CameraRig({ parallax, onQuietStateChange }: CameraRigPro
     remeasure();
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(remeasure) : null;
     ro?.observe(document.body);
+    const langObs =
+      typeof MutationObserver !== 'undefined' ? new MutationObserver(remeasure) : null;
+    langObs?.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+    if (document.fonts && typeof document.fonts.ready?.then === 'function') {
+      document.fonts.ready.then(remeasure).catch(() => {});
+    }
     window.addEventListener('resize', remeasure, { passive: true });
     const unsubViewport = subscribeViewportWatch(remeasure);
 
     return () => {
       ro?.disconnect();
+      langObs?.disconnect();
       window.removeEventListener('resize', remeasure);
       unsubViewport();
     };
@@ -95,6 +103,12 @@ export default function CameraRig({ parallax, onQuietStateChange }: CameraRigPro
 
     worldState.mood = THREE.MathUtils.damp(worldState.mood, targetMood, 3.2, dt);
     worldState.station = resolveNearestStation(p, stops);
+    worldState.pathProgress = THREE.MathUtils.damp(
+      worldState.pathProgress,
+      THREE.MathUtils.clamp(p, 0, 1),
+      6,
+      dt
+    );
     camera.position.z = THREE.MathUtils.damp(camera.position.z, targetZ, 4.5, dt);
     worldState.cameraZ = camera.position.z;
     camera.position.x = THREE.MathUtils.damp(

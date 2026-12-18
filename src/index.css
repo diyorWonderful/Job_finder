@@ -18,6 +18,11 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
+  section[id],
+  footer[id] {
+    scroll-margin-top: calc(var(--header-h, 4.5rem) + 1rem);
+  }
+
   body {
     margin: 0;
     min-height: 100vh;
@@ -109,22 +114,22 @@
   );
 }
 
-/* Soft 45-55% scrim under content sections so copy keeps >= 4.5:1 contrast over 3D space */
+/* Soft >=70% scrim under content sections so copy keeps >= 4.5:1 contrast over 3D space */
 .section-scrim {
   background: linear-gradient(
     180deg,
-    rgba(2, 15, 74, 0.48) 0%,
-    rgba(2, 15, 74, 0.42) 50%,
-    rgba(2, 15, 74, 0.52) 100%
+    rgba(2, 15, 74, 0.74) 0%,
+    rgba(2, 15, 74, 0.7) 50%,
+    rgba(2, 15, 74, 0.76) 100%
   );
 }
 
 html[data-theme="light"] .section-scrim {
   background: linear-gradient(
     180deg,
-    rgba(238, 244, 255, 0.56) 0%,
-    rgba(238, 244, 255, 0.48) 50%,
-    rgba(238, 244, 255, 0.58) 100%
+    rgba(238, 244, 255, 0.76) 0%,
+    rgba(238, 244, 255, 0.72) 50%,
+    rgba(238, 244, 255, 0.78) 100%
   );
 }
 
@@ -160,6 +165,26 @@ html[data-theme="light"] .section-scrim {
     inset 0 1px 0 rgba(255, 255, 255, 0.28),
     inset 0 -1px 0 rgba(23, 190, 255, 0.14),
     0 16px 40px -16px rgba(2, 15, 74, 0.45);
+}
+
+.roadmap-card {
+  background: rgba(255, 255, 255, 0.84);
+}
+
+html.dark .roadmap-card {
+  background: rgba(2, 24, 98, 0.82);
+}
+
+@supports (backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px)) {
+  .roadmap-card {
+    background: rgba(255, 255, 255, 0.76);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+
+  html.dark .roadmap-card {
+    background: rgba(2, 24, 98, 0.74);
+  }
 }
 
 .liquid-glass-tinted {

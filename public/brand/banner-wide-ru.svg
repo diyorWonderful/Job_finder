@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" fill="none">
+  <defs>
+    <linearGradient id="banner-bg" x1="0" y1="0" x2="1200" y2="630" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#020F4A" />
+      <stop offset="55%" stop-color="#021A6E" />
+      <stop offset="100%" stop-color="#0238B4" />
+    </linearGradient>
+    <radialGradient id="banner-glow" cx="0.72" cy="0.45" r="0.5">
+      <stop offset="0%" stop-color="#17BEFF" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#020F4A" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#banner-bg)" />
+  <rect width="1200" height="630" fill="url(#banner-glow)" />
+  <!-- Grid pattern -->
+  <path d="M0 157.5H1200M0 315H1200M0 472.5H1200M300 0V630M600 0V630M900 0V630" stroke="#6BE3FF" stroke-opacity="0.07" stroke-width="1" />
+  <!-- Brand mark -->
+  <g transform="translate(88 180)">
+    <rect width="128" height="128" rx="28" fill="#021A6E" stroke="#17BEFF" stroke-opacity="0.4" stroke-width="2" />
+    <circle cx="57" cy="54" r="28" stroke="#17BEFF" stroke-width="7" />
+    <path d="M78 75L99 96" stroke="#17BEFF" stroke-width="8" stroke-linecap="round" />
+    <rect x="41" y="46" width="32" height="21" rx="5" fill="#FFFFFF" />
+  </g>
+  <text x="248" y="268" fill="#FFFFFF" font-family="Manrope, sans-serif" font-size="84" font-weight="800" letter-spacing="-2">Job<tspan fill="#17BEFF">Finder</tspan></text>
+  <text x="88" y="378" fill="#E2EEFF" font-family="Manrope, sans-serif" font-size="40" font-weight="700">Работа для подростков и начинающих</text>
+  <text x="88" y="434" fill="#6BE3FF" font-family="Manrope, sans-serif" font-size="28" font-weight="500">Найди работу. Начни карьеру. · Telegram Mini App · Бета L0</text>
+</svg>

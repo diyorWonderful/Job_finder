@@ -1,0 +1,92 @@
+/* Cascade reveal & compositor-only interaction helpers */
+@keyframes jf-fade-up-kf {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.jf-fade-up {
+  opacity: 0;
+  animation: jf-fade-up-kf 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.jf-stagger > *:nth-child(1) { animation-delay: 40ms; }
+.jf-stagger > *:nth-child(2) { animation-delay: 110ms; }
+.jf-stagger > *:nth-child(3) { animation-delay: 180ms; }
+.jf-stagger > *:nth-child(4) { animation-delay: 250ms; }
+
+@media (hover: hover) {
+  .jf-footer-link {
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms ease;
+  }
+  .jf-footer-link:hover {
+    transform: translate3d(0, -1.5px, 0);
+  }
+}
+
+/* Practice tracks horizontal overflow & slow drift */
+.practice-tracks-scroll {
+  max-width: 100%;
+  min-width: 0;
+  display: flex;
+  gap: 0.625rem;
+  padding-inline: max(2.5rem, env(safe-area-inset-left));
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  justify-content: flex-start;
+}
+
+@supports (justify-content: safe center) {
+  .practice-tracks-scroll {
+    justify-content: safe center;
+  }
+}
+
+.practice-tracks-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.practice-tracks-mask {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent);
+}
+
+@keyframes jf-practice-drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.practice-drift-track {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: max-content;
+  animation: jf-practice-drift 52s linear 2s infinite;
+}
+
+.practice-tracks-scroll:hover .practice-drift-track,
+.practice-tracks-scroll:focus-within .practice-drift-track,
+.practice-drift-track[data-paused="true"] {
+  animation-play-state: paused;
+}
+
+html[data-motion="reduced"] .jf-fade-up,
+html[data-motion="lite"] .jf-fade-up {
+  opacity: 1;
+  animation: none;
+}
+
+html[data-motion="reduced"] .practice-drift-track,
+html[data-motion="lite"] .practice-drift-track {
+  animation: none;
+}

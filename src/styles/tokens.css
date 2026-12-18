@@ -1,0 +1,67 @@
+:root {
+  --blue-950: #020F4A;
+  --blue-900: #021A6E;
+  --blue-800: #0238B4;
+  --blue-600: #0A56F0;
+  --blue-500: #0A63FF;
+  --cyan-400: #17BEFF;
+  --cyan-300: #6BE3FF;
+  --status-ok: #22D3A0;
+  --status-warn: #FFB020;
+  --status-bad: #FF5C7A;
+
+  --radius-sm: 0.75rem;
+  --radius-md: 1.25rem;
+  --radius-lg: 1.75rem;
+  --radius-pill: 9999px;
+
+  /* Layer scale */
+  --z-bg: -2;
+  --z-3d: -1;
+  --z-grain: 0;
+  --z-content: 1;
+  --z-header: 50;
+  --z-menu: 60;
+  --z-toast: 70;
+  --z-modal: 80;
+
+  /* Dynamic layout & scroll tint metrics */
+  --header-h: 4.5rem;
+  --section-tint: rgba(235, 243, 255, 0.82);
+  --section-tint-border: rgba(10, 86, 240, 0.22);
+  --section-tint-glow: rgba(10, 99, 255, 0.16);
+
+  /* Light theme semantic defaults */
+  --bg-page: #EEF4FF;
+  --bg-surface: rgba(255, 255, 255, 0.86);
+  --bg-surface-solid: #FFFFFF;
+  --bg-surface-elevated: #E4EEFF;
+  --text-primary: #04123D;
+  --text-secondary: #1E356B;
+  --text-muted: #455D96;
+  --border-subtle: rgba(2, 56, 180, 0.15);
+  --border-strong: rgba(10, 86, 240, 0.36);
+  --accent-interactive: #0238B4;
+  --accent-glow: rgba(10, 99, 255, 0.18);
+  --glass-bg: rgba(255, 255, 255, 0.78);
+  --glass-border: rgba(10, 86, 240, 0.22);
+}
+
+html.dark {
+  --bg-page: #020F4A;
+  --bg-surface: rgba(2, 24, 98, 0.72);
+  --bg-surface-solid: #031964;
+  --bg-surface-elevated: #05227D;
+  --text-primary: #F4F8FF;
+  --text-secondary: #D1E1FF;
+  --text-muted: #98B9EE;
+  --border-subtle: rgba(107, 227, 255, 0.18);
+  --border-strong: rgba(23, 190, 255, 0.44);
+  --accent-interactive: #17BEFF;
+  --accent-glow: rgba(23, 190, 255, 0.24);
+  --glass-bg: rgba(2, 22, 92, 0.66);
+  --glass-border: rgba(107, 227, 255, 0.26);
+  --section-tint: rgba(2, 24, 98, 0.72);
+  --section-tint-border: rgba(107, 227, 255, 0.26);
+  --section-tint-glow: rgba(23, 190, 255, 0.2);
+}

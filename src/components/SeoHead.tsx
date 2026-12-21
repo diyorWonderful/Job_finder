@@ -115,42 +115,9 @@ export const SeoHead: React.FC<{ route: AppRoute; pathname?: string }> = ({ rout
         lang === 'uz'
           ? 'JobFinder platformasida e’lon qilingan dolzarb vakansiyalar va topshiriqlar.'
           : 'Актуальные опубликованные вакансии и задачи на платформе JobFinder.';
-    } else if (route === '/login') {
-      title = lang === 'uz' ? 'Kirish — JobFinder' : 'Вход — JobFinder';
-      description =
-        lang === 'uz'
-          ? 'Vakansiyalarga ariza yuborish va bitimlar uchun JobFinder akkauntiga kiring.'
-          : 'Вход в аккаунт JobFinder для откликов и сделок внутри платформы.';
-    } else if (route === '/register') {
-      title = lang === 'uz' ? 'Ro‘yxatdan o‘tish — JobFinder' : 'Регистрация — JobFinder';
-      description =
-        lang === 'uz'
-          ? 'JobFinder akkauntini yaratish.'
-          : 'Создание аккаунта JobFinder для откликов и сделок внутри платформы.';
-    } else if (route === '/verify-email') {
-      title = lang === 'uz' ? 'Pochtani tasdiqlash — JobFinder' : 'Подтверждение почты — JobFinder';
-      description =
-        lang === 'uz'
-          ? 'Elektron pochtani tasdiqlash ko‘rsatmasi.'
-          : 'Инструкция по подтверждению адреса электронной почты.';
-    } else if (route === '/forgot-password') {
-      title = lang === 'uz' ? 'Parolni tiklash — JobFinder' : 'Восстановление пароля — JobFinder';
-      description =
-        lang === 'uz'
-          ? 'Parolni tiklash havolasini so‘rash.'
-          : 'Запрос ссылки для смены пароля аккаунта JobFinder.';
-    } else if (route === '/reset-password') {
-      title = lang === 'uz' ? 'Yangi parol — JobFinder' : 'Новый пароль — JobFinder';
-      description =
-        lang === 'uz'
-          ? 'Yangi parol o‘rnatish.'
-          : 'Установка нового пароля для аккаунта JobFinder.';
-    } else if (route === '/account') {
-      title = lang === 'uz' ? 'Kabinet — JobFinder' : 'Кабинет — JobFinder';
-      description =
-        lang === 'uz'
-          ? 'JobFinder profili, xavfsizlik va 2FA sozlamalari.'
-          : 'Управление профилем, безопасностью и 2FA аккаунта JobFinder.';
+    } else if (route === '/login' || route === '/register' || route === '/verify-email' || route === '/forgot-password' || route === '/reset-password' || route === '/account') {
+      title = 'JobFinder';
+      description = 'JobFinder';
     } else if (route === '/deals') {
       title = lang === 'uz' ? 'Bitimlar va arizalar — JobFinder' : 'Сделки и отклики — JobFinder';
       description =

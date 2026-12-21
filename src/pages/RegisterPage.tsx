@@ -1,7 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, MailCheck } from 'lucide-react';
 import { registerWithEmail } from '../api/auth';
 import { PasswordStrengthMeter } from '../components/PasswordStrengthMeter';
+import { setDynamicMeta } from '../components/SeoHead';
 import { useI18n } from '../i18n';
 import { getAuthDict } from '../i18n/auth';
 import { getPlatformDict } from '../i18n/platform';
@@ -33,6 +34,10 @@ export const RegisterPage: React.FC = () => {
   const pwdRef = useRef<HTMLInputElement>(null);
   const adultRef = useRef<HTMLInputElement>(null);
   const termsRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setDynamicMeta(d.register.metaTitle, d.register.metaDesc);
+  }, [d.register.metaTitle, d.register.metaDesc]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Mail } from 'lucide-react';
 import { resendVerificationEmail } from '../api/auth';
+import { setDynamicMeta } from '../components/SeoHead';
 import { useI18n } from '../i18n';
 import { getAuthDict } from '../i18n/auth';
 import { getPlatformDict } from '../i18n/platform';
@@ -25,6 +26,10 @@ export const VerifyEmailPage: React.FC<{ initialEmail?: string }> = ({ initialEm
   const [error, setError] = useState('');
   const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
   const [remaining, setRemaining] = useState(0);
+
+  useEffect(() => {
+    setDynamicMeta(d.verify.metaTitle, d.verify.metaDesc);
+  }, [d.verify.metaTitle, d.verify.metaDesc]);
 
   useEffect(() => {
     if (!cooldownUntil) {

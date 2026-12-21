@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { requestPasswordReset } from '../api/auth';
+import { setDynamicMeta } from '../components/SeoHead';
 import { useI18n } from '../i18n';
 import { getAuthDict } from '../i18n/auth';
 import { getPlatformDict } from '../i18n/platform';
@@ -24,6 +25,10 @@ export const ForgotPasswordPage: React.FC = () => {
   const [error, setError] = useState('');
   const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
   const [remaining, setRemaining] = useState(0);
+
+  useEffect(() => {
+    setDynamicMeta(d.forgot.metaTitle, d.forgot.metaDesc);
+  }, [d.forgot.metaTitle, d.forgot.metaDesc]);
 
   useEffect(() => {
     if (!cooldownUntil) {

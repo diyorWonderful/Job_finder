@@ -1,7 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { updateUserPassword } from '../api/auth';
 import { PasswordStrengthMeter } from '../components/PasswordStrengthMeter';
+import { setDynamicMeta } from '../components/SeoHead';
 import { useI18n } from '../i18n';
 import { getAuthDict } from '../i18n/auth';
 import { getPlatformDict } from '../i18n/platform';
@@ -26,6 +27,10 @@ export const ResetPasswordPage: React.FC = () => {
   const pwdRef = useRef<HTMLInputElement>(null);
 
   const canReset = Boolean(user || recoveryActive);
+
+  useEffect(() => {
+    setDynamicMeta(d.reset.metaTitle, d.reset.metaDesc);
+  }, [d.reset.metaTitle, d.reset.metaDesc]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

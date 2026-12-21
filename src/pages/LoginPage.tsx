@@ -6,6 +6,7 @@ import {
   signInWithPassword,
   signOut,
 } from '../api/auth';
+import { setDynamicMeta } from '../components/SeoHead';
 import { useI18n } from '../i18n';
 import { CURRENT_TERMS_VERSION, getAuthDict } from '../i18n/auth';
 import { getPlatformDict } from '../i18n/platform';
@@ -55,6 +56,10 @@ export const LoginPage: React.FC<{ nextPath?: string }> = ({ nextPath = '/accoun
 
   const emailRef = useRef<HTMLInputElement>(null);
   const pwdRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setDynamicMeta(d.login.metaTitle, d.login.metaDesc);
+  }, [d.login.metaTitle, d.login.metaDesc]);
 
   useEffect(() => {
     if (!lockoutUntil) {

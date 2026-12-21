@@ -3,6 +3,7 @@ import { ArrowRight, CalendarClock } from 'lucide-react';
 import { fetchMyApplications } from '../api/applications';
 import { getCurrentUserWithProfile } from '../api/auth';
 import { createDealRpc, fetchMyDeals } from '../api/deals';
+import { RequireAuth } from '../components/RouteGuards';
 import { useI18n } from '../i18n';
 import { getPlatformDict } from '../i18n/platform';
 import { translateDbError } from '../lib/dbErrors';
@@ -11,7 +12,7 @@ import { isSupabaseConfigured } from '../lib/supabase';
 import type { ApplicationWithDetails, DealWithDetails } from '../types/db';
 import { useRouter } from '../utils/router';
 
-export const DealsPage: React.FC = () => {
+const DealsPageInner: React.FC = () => {
   const { lang } = useI18n();
   const { navigate } = useRouter();
   const p = getPlatformDict(lang);
@@ -271,5 +272,11 @@ export const DealsPage: React.FC = () => {
     </div>
   );
 };
+
+export const DealsPage: React.FC = () => (
+  <RequireAuth>
+    <DealsPageInner />
+  </RequireAuth>
+);
 
 export default DealsPage;

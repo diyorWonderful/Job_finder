@@ -12,6 +12,7 @@ import {
   subscribeDealMessages,
 } from '../api/deals';
 import { ReportModal } from '../components/ReportModal';
+import { RequireAuth } from '../components/RouteGuards';
 import { useI18n } from '../i18n';
 import { getPlatformDict } from '../i18n/platform';
 import { translateDbError } from '../lib/dbErrors';
@@ -28,7 +29,7 @@ import { useRouter } from '../utils/router';
 
 const STATUS_STEPS: DealStatus[] = ['negotiating', 'in_progress', 'delivered', 'closed'];
 
-export const DealDetailPage: React.FC<{ dealId: string }> = ({ dealId }) => {
+const DealDetailPageInner: React.FC<{ dealId: string }> = ({ dealId }) => {
   const { lang } = useI18n();
   const { navigate } = useRouter();
   const p = getPlatformDict(lang);
@@ -661,5 +662,11 @@ export const DealDetailPage: React.FC<{ dealId: string }> = ({ dealId }) => {
     </div>
   );
 };
+
+export const DealDetailPage: React.FC<{ dealId: string }> = ({ dealId }) => (
+  <RequireAuth>
+    <DealDetailPageInner dealId={dealId} />
+  </RequireAuth>
+);
 
 export default DealDetailPage;

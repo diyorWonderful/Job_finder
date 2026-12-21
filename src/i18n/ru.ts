@@ -9,6 +9,7 @@ export const ru = {
     safety: 'Безопасность',
     roles: 'Для кого',
     faq: 'FAQ',
+    login: 'Войти',
     openTelegram: 'Открыть в Telegram',
     menuOpen: 'Открыть меню',
     menuClose: 'Закрыть меню',
@@ -680,6 +681,7 @@ export type TranslationDict = {
     safety: string;
     roles: string;
     faq: string;
+    login: string;
     openTelegram: string;
     menuOpen: string;
     menuClose: string;

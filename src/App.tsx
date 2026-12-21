@@ -32,6 +32,7 @@ const LazyRegisterPage = React.lazy(() => import('./pages/RegisterPage'));
 const LazyVerifyEmailPage = React.lazy(() => import('./pages/VerifyEmailPage'));
 const LazyForgotPasswordPage = React.lazy(() => import('./pages/ForgotPasswordPage'));
 const LazyResetPasswordPage = React.lazy(() => import('./pages/ResetPasswordPage'));
+const LazyAccountRouter = React.lazy(() => import('./pages/AccountRouter'));
 const LazyDealsPage = React.lazy(() => import('./pages/DealsPage'));
 const LazyDealDetailPage = React.lazy(() => import('./pages/DealDetailPage'));
 const LazyAdminApp = React.lazy(() => import('./pages/admin/AdminApp'));
@@ -203,6 +204,12 @@ const AppShell: React.FC = () => {
         return (
           <Suspense fallback={<PageSkeletonFallback />}>
             <LazyResetPasswordPage />
+          </Suspense>
+        );
+      case 'account':
+        return (
+          <Suspense fallback={<PageSkeletonFallback />}>
+            <LazyAccountRouter section={parsed.section} />
           </Suspense>
         );
       case 'deals':

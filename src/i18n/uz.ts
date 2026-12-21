@@ -11,6 +11,7 @@ export const uz: TranslationDict = {
     safety: 'Xavfsizlik', // needs_review
     roles: 'Kimlar uchun', // needs_review
     faq: 'FAQ',
+    login: 'Kirish', // needs_review
     openTelegram: 'Telegramda ochish', // needs_review
     menuOpen: 'Menyuni ochish', // needs_review
     menuClose: 'Menyuni yopish', // needs_review

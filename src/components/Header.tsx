@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Menu, Moon, Sparkles, Sun, X } from 'lucide-react';
 import { CONFIG } from '../config';
@@ -13,6 +13,20 @@ import { LiquidGlass } from './LiquidGlass';
 import { Magnetic } from './Magnetic';
 
 const NAV_IDS = ['#roadmap', '#board', '/jobs', '#scanner', '#safety', '#roles', '#faq'] as const;
+const LazyAuthMenu = React.lazy(() => import('./AuthMenu'));
+
+function hasSupabaseSessionHint(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const k = window.localStorage.key(i);
+      if (k && /^sb-[a-z0-9-]+-auth-token$/i.test(k)) return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
 
 export const Header: React.FC = () => {
   const { lang, setLang, t } = useI18n();
@@ -22,6 +36,7 @@ export const Header: React.FC = () => {
   const viewport = useViewportWatch();
 
   const [hidden, setHidden] = useState(false);
+  const [hasAuthHint, setHasAuthHint] = useState<boolean>(() => hasSupabaseSessionHint());
   const [activeHash, setActiveHash] = useState<string>('#roadmap');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [overflowState, setOverflowState] = useState<{
@@ -33,10 +48,20 @@ export const Header: React.FC = () => {
   }>({
     visibleNavIds: [...NAV_IDS],
     overflowNavIds: [],
-    visibleControlIds: ['lang', 'lite', 'theme'],
+    visibleControlIds: ['lang', 'lite', 'theme', 'auth'],
     overflowControlIds: [],
     needsBurger: false,
   });
+
+  useEffect(() => {
+    const sync = () => setHasAuthHint(hasSupabaseSessionHint());
+    window.addEventListener('storage', sync);
+    window.addEventListener('jf-auth-hint', sync);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener('jf-auth-hint', sync);
+    };
+  }, []);
 
   const headerRef = useRef<HTMLElement>(null);
   const pillRef = useRef<HTMLDivElement>(null);
@@ -93,6 +118,10 @@ export const Header: React.FC = () => {
       {
         id: 'theme',
         width: measureRefs.current['ctrl:theme']?.getBoundingClientRect().width ?? 44,
+      },
+      {
+        id: 'auth',
+        width: measureRefs.current['ctrl:auth']?.getBoundingClientRect().width ?? 68,
       },
     ];
 
@@ -512,6 +541,28 @@ export const Header: React.FC = () => {
                   </button>
                 )}
 
+                {visibleControlSet.has('auth') &&
+                  (hasAuthHint ? (
+                    <Suspense
+                      fallback={
+                        <span className="inline-flex w-11 min-h-[2.75rem] rounded-full border border-[var(--border-subtle)] shrink-0" />
+                      }
+                    >
+                      <LazyAuthMenu />
+                    </Suspense>
+                  ) : (
+                    <a
+                      href="/login"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate('/login');
+                      }}
+                      className="inline-flex items-center justify-center min-h-[2.75rem] px-3 rounded-full border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-primary)] hover:border-[#17BEFF] whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      {t.nav.login}
+                    </a>
+                  ))}
+
                 {/* Primary Telegram CTA — ALWAYS visible */}
                 <Magnetic maxOffset={8} className="shrink-0">
                   <a
@@ -599,6 +650,14 @@ export const Header: React.FC = () => {
             }}
             className="w-11 inline-block"
           />
+          <span
+            ref={(el) => {
+              measureRefs.current['ctrl:auth'] = el;
+            }}
+            className="px-3 text-xs font-bold inline-block"
+          >
+            {t.nav.login}
+          </span>
         </div>
       </header>
 
@@ -700,6 +759,19 @@ export const Header: React.FC = () => {
                     )}
                     <span>{theme === 'dark' ? t.controls.themeLight : t.controls.themeDark}</span>
                   </button>
+                )}
+                {overflowControlIds.includes('auth') && (
+                  <a
+                    href={hasAuthHint ? '/account' : '/login'}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setDrawerOpen(false);
+                      navigate(hasAuthHint ? '/account' : '/login');
+                    }}
+                    className="inline-flex items-center px-4 min-h-[2.75rem] rounded-full border border-[#17BEFF]/55 text-xs font-bold text-[#17BEFF]"
+                  >
+                    {t.nav.login}
+                  </a>
                 )}
               </div>
             )}

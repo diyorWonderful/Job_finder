@@ -6,6 +6,7 @@ export type UserRole =
   | 'admin'
   | 'superadmin';
 
+export type VerificationStatus = 'none' | 'pending' | 'verified' | 'rejected';
 export type WorkFormat = 'remote' | 'office' | 'hybrid';
 export type EmploymentType = 'full' | 'part' | 'project' | 'internship';
 export type VacancyStatus = 'draft' | 'published' | 'archived';
@@ -14,14 +15,24 @@ export type DealStatus = 'negotiating' | 'in_progress' | 'delivered' | 'closed' 
 export type ReportTargetType = 'vacancy' | 'message' | 'user' | 'deal';
 export type ReportReason = 'contacts' | 'prepayment' | 'scam' | 'harassment' | 'other';
 export type ReportStatus = 'open' | 'in_review' | 'resolved' | 'dismissed';
+export type ReportSeverity = 'low' | 'normal' | 'high';
+export type SanctionKind = 'warning' | 'temp_ban' | 'ban';
+export type AnnouncementLevel = 'info' | 'warning';
 
 export interface Profile {
   id: string;
   role: UserRole;
   display_name: string | null;
   banned: boolean;
+  banned_until?: string | null;
+  ban_reason?: string | null;
   created_at?: string;
   updated_at?: string;
+  last_seen_at?: string | null;
+}
+
+export interface AdminProfileRow extends Profile {
+  masked_email: string;
 }
 
 export interface Company {
@@ -30,6 +41,33 @@ export interface Company {
   website: string | null;
   logo_url: string | null;
   verified: boolean;
+  verification_status?: VerificationStatus;
+  verification_note?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface Category {
+  id: string;
+  slug: string;
+  name_ru: string;
+  name_uz: string | null;
+  created_at?: string;
+}
+
+export interface Tag {
+  id: string;
+  slug: string;
+  name_ru: string;
+  name_uz: string | null;
+  created_at?: string;
+}
+
+export interface City {
+  id: string;
+  slug: string;
+  name_ru: string;
+  name_uz: string | null;
   created_at?: string;
 }
 
@@ -61,13 +99,24 @@ export interface Vacancy {
   status: VacancyStatus;
   is_demo: boolean;
   published_at: string | null;
+  scheduled_at?: string | null;
   valid_through: string | null;
+  deleted_at?: string | null;
   created_at?: string;
   updated_at?: string;
 }
 
 export interface VacancyWithCompany extends Vacancy {
   company: Company | null;
+}
+
+export interface VacancyRevision {
+  id: string;
+  vacancy_id: string;
+  version: number;
+  snapshot: Record<string, unknown>;
+  changed_by: string | null;
+  created_at: string;
 }
 
 export interface Application {
@@ -92,6 +141,7 @@ export interface Deal {
   deadline_at: string | null;
   deadline_proposed_by: string | null;
   deadline_confirmed: boolean;
+  last_moderated_at?: string | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -128,18 +178,39 @@ export interface Report {
   reason: ReportReason;
   details: string | null;
   status: ReportStatus;
+  severity?: ReportSeverity;
+  resolution?: string | null;
+  resolved_by?: string | null;
+  resolved_at?: string | null;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface Sanction {
+  id: string;
+  user_id: string;
+  kind: SanctionKind;
+  reason: string;
+  expires_at: string | null;
+  lifted_at: string | null;
+  lifted_by: string | null;
+  lift_reason: string | null;
+  appeal_note: string | null;
+  created_by: string | null;
+  report_id: string | null;
+  created_at: string;
 }
 
 export interface AuditLogEntry {
   id: string;
   actor_id: string | null;
+  actor_role: string | null;
   action: string;
-  target_type: string | null;
-  target_id: string | null;
+  entity: string;
+  entity_id: string | null;
   reason: string | null;
-  metadata: Record<string, unknown> | null;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
   created_at: string;
 }
 
@@ -152,12 +223,45 @@ export interface FaqItem {
   sort_order: number;
   published: boolean;
   created_at?: string;
+  updated_at?: string;
+}
+
+export interface Announcement {
+  id: string;
+  text_ru: string;
+  text_uz: string | null;
+  level: AnnouncementLevel;
+  active: boolean;
+  starts_at: string | null;
+  ends_at: string | null;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface SiteSetting {
   key: string;
-  value: string;
+  value: unknown;
+  updated_by?: string | null;
   updated_at?: string;
+}
+
+export interface SiteSettingsHistoryEntry {
+  id: string;
+  key: string;
+  before_value: unknown;
+  after_value: unknown;
+  updated_by: string | null;
+  created_at: string;
+}
+
+export interface SecurityOverview {
+  superadmin_count: number;
+  staff_count: number;
+  staff_with_mfa_count: number;
+  require_mfa_staff: boolean;
+  recent_email_reveals_30d: number;
+  recent_chat_reads_30d: number;
+  active_sanctions: number;
 }
 
 export interface VacancyInput {
@@ -187,5 +291,7 @@ export interface VacancyInput {
   status: VacancyStatus;
   is_demo: boolean;
   published_at?: string | null;
+  scheduled_at?: string | null;
   valid_through?: string | null;
+  deleted_at?: string | null;
 }

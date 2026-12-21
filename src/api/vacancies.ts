@@ -2,7 +2,7 @@ import { requireSupabaseClient } from '../lib/supabase';
 import type { VacancyInput, VacancyStatus, VacancyWithCompany } from '../types/db';
 
 const VACANCY_SELECT =
-  'id, slug, company_id, owner_id, title_ru, title_uz, summary_ru, summary_uz, description_ru, description_uz, requirements_ru, requirements_uz, conditions_ru, conditions_uz, work_format, employment_type, city, salary_min, salary_max, salary_currency, salary_visible, category, tags, min_age, status, is_demo, published_at, valid_through, created_at, updated_at, company:companies(id, name, website, logo_url, verified)';
+  'id, slug, company_id, owner_id, title_ru, title_uz, summary_ru, summary_uz, description_ru, description_uz, requirements_ru, requirements_uz, conditions_ru, conditions_uz, work_format, employment_type, city, salary_min, salary_max, salary_currency, salary_visible, category, tags, min_age, status, is_demo, published_at, scheduled_at, valid_through, deleted_at, created_at, updated_at, company:companies(id, name, website, logo_url, verified, verification_status)';
 
 export async function fetchPublicVacancies(params?: {
   limit?: number;
@@ -16,6 +16,7 @@ export async function fetchPublicVacancies(params?: {
     .from('vacancies')
     .select(VACANCY_SELECT, { count: 'exact' })
     .eq('status', 'published')
+    .is('deleted_at', null)
     .order('published_at', { ascending: false, nullsFirst: false })
     .range(offset, offset + limit - 1);
 
@@ -149,15 +150,33 @@ export async function duplicateVacancy(v: VacancyWithCompany): Promise<VacancyWi
   });
 }
 
-// VERIFY: требует созданного Storage bucket 'company-logos' и RLS-политик INSERT+SELECT+UPDATE
-export async function uploadCompanyLogo(file: File): Promise<string> {
+const ALLOWED_LOGO_TYPES: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+};
+const MAX_LOGO_BYTES = 524288; // 512 KB
+
+// VERIFY: требует Storage bucket 'company-logos' и RLS-политик из supabase/site/policies.sql
+export async function uploadCompanyLogo(file: File, companyId?: string): Promise<string> {
+  const ext = ALLOWED_LOGO_TYPES[file.type];
+  if (!ext) {
+    throw new Error('INVALID_FILE_TYPE');
+  }
+  if (file.size > MAX_LOGO_BYTES) {
+    throw new Error('FILE_TOO_LARGE');
+  }
+
   const supabase = requireSupabaseClient();
-  const safeExt = (file.name.split('.').pop() || 'png').replace(/[^a-z0-9]/gi, '').slice(0, 6);
-  const filePath = `logos/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt || 'png'}`;
+  const folder =
+    companyId && /^[0-9a-fA-F-]{36}$/.test(companyId)
+      ? companyId
+      : crypto.randomUUID();
+  const filePath = `${folder}/${crypto.randomUUID()}.${ext}`;
 
   const { error: uploadErr } = await supabase.storage
     .from('company-logos')
-    .upload(filePath, file, { upsert: true, contentType: file.type || 'image/png' });
+    .upload(filePath, file, { upsert: true, contentType: file.type });
   if (uploadErr) throw uploadErr;
 
   const { data } = supabase.storage.from('company-logos').getPublicUrl(filePath);

@@ -35,8 +35,10 @@ export const AdminContent: React.FC = () => {
     try {
       const [faqRows, settings] = await Promise.all([fetchFaqItems(), fetchSiteSettings()]);
       setFaqs(faqRows);
-      setBetaRu(settings.find((s) => s.key === 'beta_status_ru')?.value ?? '');
-      setBetaUz(settings.find((s) => s.key === 'beta_status_uz')?.value ?? '');
+      const rawRu = settings.find((s) => s.key === 'beta_status_ru')?.value;
+      const rawUz = settings.find((s) => s.key === 'beta_status_uz')?.value;
+      setBetaRu(typeof rawRu === 'string' ? rawRu : '');
+      setBetaUz(typeof rawUz === 'string' ? rawUz : '');
     } catch (err) {
       setError(translateDbError(err, lang));
     } finally {

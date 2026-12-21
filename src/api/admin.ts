@@ -1,10 +1,13 @@
 import { requireSupabaseClient } from '../lib/supabase';
 import type {
+  AdminProfileRow,
   AuditLogEntry,
   Company,
   DealWithDetails,
   FaqItem,
   Profile,
+  SanctionKind,
+  SecurityOverview,
   SiteSetting,
   UserRole,
 } from '../types/db';
@@ -109,22 +112,96 @@ export async function fetchProfiles(): Promise<Profile[]> {
   const supabase = requireSupabaseClient();
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, role, display_name, banned, created_at, updated_at')
+    .select('id, role, display_name, banned, banned_until, ban_reason, created_at, updated_at, last_seen_at')
     .order('created_at', { ascending: false });
   if (error) throw error;
   return (data as Profile[]) ?? [];
 }
 
-export async function updateUserRole(id: string, role: UserRole): Promise<void> {
+export async function listProfilesAdmin(): Promise<AdminProfileRow[]> {
   const supabase = requireSupabaseClient();
-  const { error } = await supabase.from('profiles').update({ role }).eq('id', id);
+  const { data, error } = await supabase.rpc('list_profiles_admin');
+  if (error) throw error;
+  return (data as AdminProfileRow[]) ?? [];
+}
+
+export async function revealUserEmail(userId: string, reason: string): Promise<string> {
+  const supabase = requireSupabaseClient();
+  const { data, error } = await supabase.rpc('reveal_user_email', {
+    p_user: userId,
+    p_reason: reason.trim(),
+  });
+  if (error) throw error;
+  return String(data ?? '');
+}
+
+export async function updateUserRole(
+  id: string,
+  role: UserRole,
+  reason?: string
+): Promise<void> {
+  const supabase = requireSupabaseClient();
+  const { error } = await supabase.rpc('set_user_role', {
+    p_user: id,
+    p_role: role,
+    p_reason: reason ?? null,
+  });
   if (error) throw error;
 }
 
-export async function setUserBanned(id: string, banned: boolean): Promise<void> {
+export async function setUserBanned(
+  id: string,
+  banned: boolean,
+  reason = 'Изменение статуса блокировки администратором'
+): Promise<void> {
+  if (banned) {
+    await applySanctionRpc(id, 'ban', reason);
+    return;
+  }
   const supabase = requireSupabaseClient();
-  const { error } = await supabase.from('profiles').update({ banned }).eq('id', id);
+  const { data } = await supabase
+    .from('sanctions')
+    .select('id')
+    .eq('user_id', id)
+    .is('lifted_at', null);
+  for (const row of data ?? []) {
+    await liftSanctionRpc(String((row as { id: string }).id), reason);
+  }
+}
+
+export async function applySanctionRpc(
+  userId: string,
+  kind: SanctionKind,
+  reason: string,
+  expiresAt?: string | null,
+  reportId?: string | null
+): Promise<string> {
+  const supabase = requireSupabaseClient();
+  const { data, error } = await supabase.rpc('apply_sanction', {
+    p_user: userId,
+    p_kind: kind,
+    p_reason: reason.trim(),
+    p_expires_at: expiresAt ?? null,
+    p_report_id: reportId ?? null,
+  });
   if (error) throw error;
+  return String(data ?? '');
+}
+
+export async function liftSanctionRpc(sanctionId: string, reason: string): Promise<void> {
+  const supabase = requireSupabaseClient();
+  const { error } = await supabase.rpc('lift_sanction', {
+    p_sanction: sanctionId,
+    p_reason: reason.trim(),
+  });
+  if (error) throw error;
+}
+
+export async function fetchSecurityOverview(): Promise<SecurityOverview> {
+  const supabase = requireSupabaseClient();
+  const { data, error } = await supabase.rpc('security_overview');
+  if (error) throw error;
+  return data as SecurityOverview;
 }
 
 export async function fetchFaqItems(): Promise<FaqItem[]> {
@@ -185,7 +262,7 @@ export async function fetchSiteSettings(): Promise<SiteSetting[]> {
   return (data as SiteSetting[]) ?? [];
 }
 
-export async function upsertSiteSetting(key: string, value: string): Promise<void> {
+export async function upsertSiteSetting(key: string, value: unknown): Promise<void> {
   const supabase = requireSupabaseClient();
   const { error } = await supabase
     .from('site_settings')
@@ -197,9 +274,19 @@ export async function fetchAuditLog(limit = 200): Promise<AuditLogEntry[]> {
   const supabase = requireSupabaseClient();
   const { data, error } = await supabase
     .from('audit_log')
-    .select('id, actor_id, action, target_type, target_id, reason, metadata, created_at')
+    .select('id, actor_id, actor_role, action, entity, entity_id, reason, before, after, created_at')
     .order('created_at', { ascending: false })
     .limit(limit);
+  if (error) throw error;
+  return (data as AuditLogEntry[]) ?? [];
+}
+
+export async function exportAuditRpc(fromIso: string | null, toIso: string | null): Promise<AuditLogEntry[]> {
+  const supabase = requireSupabaseClient();
+  const { data, error } = await supabase.rpc('export_audit', {
+    p_from: fromIso,
+    p_to: toIso,
+  });
   if (error) throw error;
   return (data as AuditLogEntry[]) ?? [];
 }

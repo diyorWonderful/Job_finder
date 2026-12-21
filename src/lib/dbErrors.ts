@@ -6,6 +6,12 @@ const KNOWN_CODES = [
   'NOTHING_TO_CONFIRM',
   'REASON_REQUIRED',
   'ALREADY_APPLIED',
+  'MFA_REQUIRED',
+  'LAST_SUPERADMIN',
+  'CANNOT_CHANGE_OWN_ROLE',
+  'AUDIT_LOG_IMMUTABLE',
+  'FILE_TOO_LARGE',
+  'INVALID_FILE_TYPE',
   'SUPABASE_NOT_CONFIGURED',
   'INVALID_CREDENTIALS',
   'RATE_LIMITED',
@@ -75,8 +81,32 @@ const MESSAGES: Record<string, { ru: string; uz: string }> = {
     uz: 'Kontaktlar, havolalar hamda parol yoki kod so‘rash taqiqlangan. Platforma ichida muloqot qiling.',
   },
   REASON_REQUIRED: {
-    ru: 'Укажи причину. Это действие записывается в журнал.',
-    uz: 'Sababni ko‘rsating. Bu amal jurnalga yoziladi.',
+    ru: 'Укажи причину (не менее 10 символов). Это действие записывается в журнал.',
+    uz: 'Sababni ko‘rsating (kamida 10 belgi). Bu amal jurnalga yoziladi.',
+  },
+  MFA_REQUIRED: {
+    ru: 'Для этого действия требуется подтверждённый второй фактор (MFA TOTP / aal2).',
+    uz: 'Bu amal uchun tasdiqlangan ikkinchi faktor (MFA TOTP / aal2) talab qilinadi.',
+  },
+  LAST_SUPERADMIN: {
+    ru: 'Нельзя понизить последнего активного superadmin.',
+    uz: 'Oxirgi faol superadmin rolini pasaytirish mumkin emas.',
+  },
+  CANNOT_CHANGE_OWN_ROLE: {
+    ru: 'Нельзя изменять собственную роль.',
+    uz: 'O‘z rolingizni o‘zgartirib bo‘lmaydi.',
+  },
+  AUDIT_LOG_IMMUTABLE: {
+    ru: 'Журнал аудита неизменяем: записи нельзя редактировать или удалять.',
+    uz: 'Audit jurnali o‘zgarmas: yozuvlarni tahrirlash yoki o‘chirish mumkin emas.',
+  },
+  FILE_TOO_LARGE: {
+    ru: 'Файл слишком большой. Максимальный размер — 512 КБ.',
+    uz: 'Fayl juda katta. Maksimal hajm — 512 KB.',
+  },
+  INVALID_FILE_TYPE: {
+    ru: 'Недопустимый формат файла. Разрешены только PNG, JPEG и WebP (SVG запрещён).',
+    uz: 'Fayl formati ruxsat etilmagan. Faqat PNG, JPEG va WebP (SVG taqiqlangan).',
   },
   ALREADY_APPLIED: {
     ru: 'Ты уже отправлял отклик на эту вакансию.',

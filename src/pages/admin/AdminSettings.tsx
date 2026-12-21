@@ -26,7 +26,7 @@ export const AdminSettings: React.FC<{ role: UserRole }> = ({ role }) => {
       const rows = await fetchSiteSettings();
       const map: Record<string, string> = {};
       rows.forEach((r) => {
-        map[r.key] = r.value;
+        map[r.key] = typeof r.value === 'string' ? r.value : JSON.stringify(r.value);
       });
       setSettings(map);
     } catch (err) {

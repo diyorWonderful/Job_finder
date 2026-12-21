@@ -115,7 +115,7 @@ export async function setDealStatusRpc(dealId: string, status: DealStatus): Prom
   if (error) throw error;
 }
 
-// VERIFY: включите Supabase Realtime (postgres_changes) для таблицы public.deal_messages
+// VERIFY: включите Supabase Realtime (postgres_changes) для таблицы site.deal_messages
 export function subscribeDealMessages(
   dealId: string,
   onInsert: (msg: DealMessage) => void,
@@ -133,7 +133,7 @@ export function subscribeDealMessages(
       'postgres_changes',
       {
         event: 'INSERT',
-        schema: 'public',
+        schema: 'site',
         table: 'deal_messages',
         filter: `deal_id=eq.${dealId}`,
       },

@@ -45,7 +45,7 @@ export const AdminAuditLog: React.FC<{ role: UserRole }> = ({ role }) => {
       r.action.toLowerCase().includes(q) ||
       (r.reason || '').toLowerCase().includes(q) ||
       (r.actor_id || '').toLowerCase().includes(q) ||
-      (r.target_type || '').toLowerCase().includes(q)
+      (r.entity || '').toLowerCase().includes(q)
     );
   });
 
@@ -97,7 +97,7 @@ export const AdminAuditLog: React.FC<{ role: UserRole }> = ({ role }) => {
                   <td className="p-3 font-mono font-bold">{r.action}</td>
                   <td className="p-3 font-mono">{r.actor_id?.slice(0, 8) || '—'}</td>
                   <td className="p-3 font-mono">
-                    {r.target_type || '—'} {r.target_id ? `:${r.target_id.slice(0, 8)}` : ''}
+                    {r.entity || '—'} {r.entity_id ? `:${r.entity_id.slice(0, 8)}` : ''}
                   </td>
                   <td className="p-3">{r.reason || '—'}</td>
                 </tr>

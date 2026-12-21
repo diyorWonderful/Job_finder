@@ -6,10 +6,17 @@ import { getPlatformDict } from '../../i18n/platform';
 import { canAccessAdmin, requiresAdminMfa } from '../../lib/roles';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { useRouter, type AdminSection } from '../../utils/router';
+import { AdminApplications } from './AdminApplications';
+import { AdminAuditLog } from './AdminAuditLog';
 import { AdminCompanies } from './AdminCompanies';
+import { AdminContent } from './AdminContent';
 import { AdminDashboard } from './AdminDashboard';
+import { AdminDeals } from './AdminDeals';
 import { AdminLayout } from './AdminLayout';
 import { AdminMfaGate } from './AdminMfaGate';
+import { AdminReports } from './AdminReports';
+import { AdminSettings } from './AdminSettings';
+import { AdminUsers } from './AdminUsers';
 import { AdminVacancies } from './AdminVacancies';
 
 const INACTIVITY_LIMIT_MS = 30 * 60 * 1000; // 30 minutes
@@ -162,12 +169,22 @@ export const AdminApp: React.FC<{ section: AdminSection }> = ({ section }) => {
         return <AdminVacancies />;
       case 'companies':
         return <AdminCompanies />;
+      case 'applications':
+        return <AdminApplications />;
+      case 'deals':
+        return <AdminDeals role={role} />;
+      case 'reports':
+        return <AdminReports role={role} />;
+      case 'users':
+        return <AdminUsers role={role} />;
+      case 'content':
+        return <AdminContent />;
+      case 'settings':
+        return <AdminSettings role={role} />;
+      case 'audit':
+        return <AdminAuditLog role={role} />;
       default:
-        return (
-          <div className="p-6 rounded-[18px] border border-[var(--border-subtle)] bg-[var(--bg-surface-solid)]">
-            <p className="text-sm text-[var(--text-secondary)]">{a.common.loading}</p>
-          </div>
-        );
+        return <AdminDashboard onNavigateSection={goSection} />;
     }
   };
 

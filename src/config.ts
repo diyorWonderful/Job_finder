@@ -47,6 +47,11 @@ export type AppRoute =
   | '/support'
   | '/jobs'
   | '/login'
+  | '/register'
+  | '/verify-email'
+  | '/forgot-password'
+  | '/reset-password'
+  | '/account'
   | '/deals'
   | '/admin'
   | '/404';

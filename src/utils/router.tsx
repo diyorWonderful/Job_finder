@@ -17,12 +17,19 @@ export const ADMIN_SECTIONS = [
 
 export type AdminSection = (typeof ADMIN_SECTIONS)[number];
 
+export type AccountSection = '' | 'employer' | 'security';
+
 export type ParsedRoute =
   | { kind: 'home'; pathname: '/' }
   | { kind: 'calm'; pathname: '/rules' | '/safety' | '/privacy' | '/support'; route: '/rules' | '/safety' | '/privacy' | '/support' }
   | { kind: 'jobs'; pathname: '/jobs' }
   | { kind: 'job-detail'; pathname: string; slug: string }
   | { kind: 'login'; pathname: '/login'; nextPath: string }
+  | { kind: 'register'; pathname: '/register' }
+  | { kind: 'verify-email'; pathname: '/verify-email'; email: string }
+  | { kind: 'forgot-password'; pathname: '/forgot-password' }
+  | { kind: 'reset-password'; pathname: '/reset-password' }
+  | { kind: 'account'; pathname: string; section: AccountSection }
   | { kind: 'deals'; pathname: '/deals' }
   | { kind: 'deal-detail'; pathname: string; id: string }
   | { kind: 'admin'; pathname: string; section: AdminSection }
@@ -56,8 +63,18 @@ export function parseLocation(pathname: string, search = ''): ParsedRoute {
   }
   if (clean === '/login') {
     const params = new URLSearchParams(search);
-    return { kind: 'login', pathname: '/login', nextPath: sanitizeNextPath(params.get('next'), '/jobs') };
+    return { kind: 'login', pathname: '/login', nextPath: sanitizeNextPath(params.get('next'), '/account') };
   }
+  if (clean === '/register') return { kind: 'register', pathname: '/register' };
+  if (clean === '/verify-email') {
+    const params = new URLSearchParams(search);
+    return { kind: 'verify-email', pathname: '/verify-email', email: (params.get('email') ?? '').trim() };
+  }
+  if (clean === '/forgot-password') return { kind: 'forgot-password', pathname: '/forgot-password' };
+  if (clean === '/reset-password') return { kind: 'reset-password', pathname: '/reset-password' };
+  if (clean === '/account') return { kind: 'account', pathname: '/account', section: '' };
+  if (clean === '/account/employer') return { kind: 'account', pathname: '/account/employer', section: 'employer' };
+  if (clean === '/account/security') return { kind: 'account', pathname: '/account/security', section: 'security' };
   if (clean === '/deals') return { kind: 'deals', pathname: '/deals' };
   if (clean.startsWith('/deals/')) {
     const rest = clean.slice('/deals/'.length);
@@ -94,6 +111,16 @@ function toLegacyRoute(parsed: ParsedRoute): AppRoute {
       return '/jobs';
     case 'login':
       return '/login';
+    case 'register':
+      return '/register';
+    case 'verify-email':
+      return '/verify-email';
+    case 'forgot-password':
+      return '/forgot-password';
+    case 'reset-password':
+      return '/reset-password';
+    case 'account':
+      return '/account';
     case 'deals':
     case 'deal-detail':
       return '/deals';

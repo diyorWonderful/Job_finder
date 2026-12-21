@@ -28,6 +28,10 @@ const LazyScene3DBackground = React.lazy(() => import('./three/Scene3DBackground
 const LazyJobsPage = React.lazy(() => import('./pages/JobsPage'));
 const LazyJobDetailPage = React.lazy(() => import('./pages/JobDetailPage'));
 const LazyLoginPage = React.lazy(() => import('./pages/LoginPage'));
+const LazyRegisterPage = React.lazy(() => import('./pages/RegisterPage'));
+const LazyVerifyEmailPage = React.lazy(() => import('./pages/VerifyEmailPage'));
+const LazyForgotPasswordPage = React.lazy(() => import('./pages/ForgotPasswordPage'));
+const LazyResetPasswordPage = React.lazy(() => import('./pages/ResetPasswordPage'));
 const LazyDealsPage = React.lazy(() => import('./pages/DealsPage'));
 const LazyDealDetailPage = React.lazy(() => import('./pages/DealDetailPage'));
 const LazyAdminApp = React.lazy(() => import('./pages/admin/AdminApp'));
@@ -175,6 +179,30 @@ const AppShell: React.FC = () => {
         return (
           <Suspense fallback={<PageSkeletonFallback />}>
             <LazyLoginPage nextPath={parsed.nextPath} />
+          </Suspense>
+        );
+      case 'register':
+        return (
+          <Suspense fallback={<PageSkeletonFallback />}>
+            <LazyRegisterPage />
+          </Suspense>
+        );
+      case 'verify-email':
+        return (
+          <Suspense fallback={<PageSkeletonFallback />}>
+            <LazyVerifyEmailPage initialEmail={parsed.email} />
+          </Suspense>
+        );
+      case 'forgot-password':
+        return (
+          <Suspense fallback={<PageSkeletonFallback />}>
+            <LazyForgotPasswordPage />
+          </Suspense>
+        );
+      case 'reset-password':
+        return (
+          <Suspense fallback={<PageSkeletonFallback />}>
+            <LazyResetPasswordPage />
           </Suspense>
         );
       case 'deals':

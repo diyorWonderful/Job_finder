@@ -1,109 +1,196 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import {
-  getCurrentUserWithProfile,
-  signInWithMagicLink,
+  acceptTermsRpc,
+  claimStaffInviteRpc,
   signInWithPassword,
   signOut,
-  signUpWithPassword,
-  type AuthSnapshot,
 } from '../api/auth';
 import { useI18n } from '../i18n';
+import { CURRENT_TERMS_VERSION, getAuthDict } from '../i18n/auth';
 import { getPlatformDict } from '../i18n/platform';
+import { refreshAuthSession, useAuthSession } from '../lib/authStore';
 import { translateDbError } from '../lib/dbErrors';
+import {
+  CLIENT_LOGIN_COOLDOWN_MS,
+  CLIENT_LOGIN_MAX_ATTEMPTS,
+  computeRemainingCooldownSec,
+  validateEmailFormat,
+} from '../lib/passwordPolicy';
 import { canAccessAdmin } from '../lib/roles';
-import { isSupabaseConfigured } from '../lib/supabase';
+import type { UserRole } from '../types/db';
 import { sanitizeNextPath, useRouter } from '../utils/router';
 
-export const LoginPage: React.FC<{ nextPath?: string }> = ({ nextPath = '/jobs' }) => {
+export const LoginPage: React.FC<{ nextPath?: string }> = ({ nextPath = '/account' }) => {
   const { lang } = useI18n();
   const { navigate, search } = useRouter();
+  const d = getAuthDict(lang);
   const p = getPlatformDict(lang);
+  const { configured, loading, user, profile, refresh } = useAuthSession();
 
-  const configured = isSupabaseConfigured();
-  const safeNext = sanitizeNextPath(nextPath, '/jobs');
+  const safeNext = sanitizeNextPath(nextPath, '/account');
   const sessionExpired = new URLSearchParams(search).get('reason') === 'timeout';
 
-  const [tab, setTab] = useState<'password' | 'magic'>('password');
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [displayName, setDisplayName] = useState('');
-  const [loading, setLoading] = useState(configured);
+  const [showPwd, setShowPwd] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState(sessionExpired ? p.login.sessionExpired : '');
-  const [authSnap, setAuthSnap] = useState<AuthSnapshot | null>(null);
+  const [notice] = useState(sessionExpired ? d.login.sessionExpired : '');
+
+  // Client-side lockout pause after 5 failed attempts (server rate limit remains authoritative)
+  const [failedCount, setFailedCount] = useState(0);
+  const [lockoutUntil, setLockoutUntil] = useState<number | null>(null);
+  const [lockoutSec, setLockoutSec] = useState(0);
+
+  // Post-login onboarding: terms & invite claim
+  const [isAdult, setIsAdult] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [termsBusy, setTermsBusy] = useState(false);
+  const [termsErr, setTermsErr] = useState('');
+  const [adultBlocked, setAdultBlocked] = useState(false);
+  const [claimedRole, setClaimedRole] = useState<UserRole | null>(null);
+  const inviteCheckedForRef = useRef<string | null>(null);
+  const fromSubmitRef = useRef(false);
+
+  const emailRef = useRef<HTMLInputElement>(null);
+  const pwdRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!configured) return;
-    getCurrentUserWithProfile()
-      .then((snap) => setAuthSnap(snap))
-      .finally(() => setLoading(false));
-  }, [configured]);
+    if (!lockoutUntil) {
+      setLockoutSec(0);
+      return;
+    }
+    const tick = () => {
+      const sec = computeRemainingCooldownSec(lockoutUntil);
+      setLockoutSec(sec);
+      if (sec <= 0) {
+        setLockoutUntil(null);
+        setFailedCount(0);
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [lockoutUntil]);
 
-  const handlePasswordSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setNotice('');
-    setSubmitting(true);
-    try {
-      if (mode === 'signin') {
-        await signInWithPassword(email.trim(), password);
-        navigate(safeNext);
-      } else {
-        const res = await signUpWithPassword(email.trim(), password, displayName);
-        if (res.needsEmailConfirmation) {
-          setNotice(p.login.signUpConfirm);
-        } else {
+  // Auto-claim staff invite once per authenticated session after terms are accepted
+  useEffect(() => {
+    if (!user || !profile || !profile.terms_accepted_at) return;
+    if (inviteCheckedForRef.current === user.id) return;
+    inviteCheckedForRef.current = user.id;
+
+    let cancelled = false;
+    claimStaffInviteRpc()
+      .then(async (result) => {
+        if (cancelled) return;
+        if (result && result !== 'NO_INVITE' && result !== profile.role) {
+          setClaimedRole(result as UserRole);
+          await refresh();
+        } else if (fromSubmitRef.current) {
+          fromSubmitRef.current = false;
           navigate(safeNext);
         }
+      })
+      .catch(() => {
+        if (!cancelled && fromSubmitRef.current) {
+          fromSubmitRef.current = false;
+          navigate(safeNext);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, profile, refresh, navigate, safeNext]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+
+    if (lockoutSec > 0) return;
+
+    if (!validateEmailFormat(email)) {
+      setError(d.common.invalidEmail);
+      emailRef.current?.focus();
+      return;
+    }
+    if (!password) {
+      setError(d.login.neutralError);
+      pwdRef.current?.focus();
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await signInWithPassword(email.trim(), password);
+      setFailedCount(0);
+      setLockoutUntil(null);
+      fromSubmitRef.current = true;
+      await refreshAuthSession();
+    } catch {
+      const nextCount = failedCount + 1;
+      setFailedCount(nextCount);
+      if (nextCount >= CLIENT_LOGIN_MAX_ATTEMPTS) {
+        setLockoutUntil(Date.now() + CLIENT_LOGIN_COOLDOWN_MS);
       }
-    } catch (err) {
-      setError(translateDbError(err, lang));
+      // Neutral message prevents revealing whether e-mail exists or is unconfirmed
+      setError(d.login.neutralError);
     } finally {
       setSubmitting(false);
     }
   };
 
-  // VERIFY: убедитесь, что Magic Link включён в Supabase Auth и redirect URL добавлен в allowlist
-  const handleMagicSubmit = async (e: React.FormEvent) => {
+  const handleAcceptTerms = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
-    setNotice('');
-    setSubmitting(true);
+    setTermsErr('');
+    setAdultBlocked(false);
+
+    if (!isAdult) {
+      setAdultBlocked(true);
+      return;
+    }
+    if (!acceptedTerms) {
+      setTermsErr(d.register.termsRequiredMsg);
+      return;
+    }
+
+    setTermsBusy(true);
     try {
-      const redirectTo =
-        typeof window !== 'undefined' ? `${window.location.origin}${safeNext}` : undefined;
-      await signInWithMagicLink(email.trim(), redirectTo);
-      setNotice(p.login.magicSent);
+      await acceptTermsRpc(CURRENT_TERMS_VERSION, true);
+      fromSubmitRef.current = true;
+      await refresh();
     } catch (err) {
-      setError(translateDbError(err, lang));
+      setTermsErr(translateDbError(err, lang));
     } finally {
-      setSubmitting(false);
+      setTermsBusy(false);
     }
   };
 
   const handleLogout = async () => {
+    inviteCheckedForRef.current = null;
+    setClaimedRole(null);
     await signOut();
-    setAuthSnap(null);
   };
+
+  const needsTermsStep = Boolean(user && profile && !profile.terms_accepted_at);
 
   return (
     <div className="min-h-screen pt-28 pb-20 px-4 sm:px-8">
       <div className="mx-auto max-w-[480px] jf-stagger">
         <button
           type="button"
-          onClick={() => navigate('/jobs')}
+          onClick={() => navigate('/')}
           className="min-h-[44px] inline-flex items-center text-sm font-bold text-[#17BEFF] hover:underline"
         >
-          {p.jobs.backToJobs}
+          {d.common.backHome}
         </button>
 
         <h1 className="jf-fade-up mt-3 display-section text-[var(--text-primary)]">
-          {p.login.title}
+          {d.login.title}
         </h1>
         <p className="jf-fade-up mt-2 text-sm sm:text-base text-[var(--text-secondary)]">
-          {p.login.subtitle}
+          {d.login.subtitle}
         </p>
 
         {!configured ? (
@@ -115,41 +202,160 @@ export const LoginPage: React.FC<{ nextPath?: string }> = ({ nextPath = '/jobs' 
           </div>
         ) : loading ? (
           <div className="mt-6 jf-skeleton h-64 rounded-[24px]" />
-        ) : authSnap ? (
-          <section className="jf-fade-up mt-6 p-6 rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] space-y-4">
-            <h2 className="text-lg font-extrabold text-[var(--text-primary)]">
-              {p.login.signedInTitle}
+        ) : needsTermsStep ? (
+          <form
+            onSubmit={handleAcceptTerms}
+            className="jf-fade-up mt-6 p-6 sm:p-7 rounded-[24px] border border-[#17BEFF]/45 bg-[var(--bg-surface)] space-y-4"
+          >
+            <h2 className="text-xl font-extrabold text-[var(--text-primary)]">
+              {d.login.termsStepTitle}
             </h2>
-            <p className="text-sm text-[var(--text-secondary)]">
-              {authSnap.user.email}
-            </p>
-            {authSnap.profile?.role && (
+            <p className="text-sm text-[var(--text-secondary)]">{d.login.termsStepDesc}</p>
+
+            {/* LEGAL: 18+ confirmation */}
+            <label className="flex items-start gap-3 min-h-[44px] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isAdult}
+                onChange={(e) => {
+                  setIsAdult(e.target.checked);
+                  if (e.target.checked) setAdultBlocked(false);
+                }}
+                className="mt-1 h-5 w-5 accent-[#17BEFF] shrink-0"
+              />
+              <span className="text-sm text-[var(--text-primary)]">{d.register.adultLabel}</span>
+            </label>
+
+            {adultBlocked && (
+              <p
+                role="status"
+                aria-live="polite"
+                className="p-3 rounded-[12px] border border-[#17BEFF]/45 bg-[#17BEFF]/10 text-xs sm:text-sm text-[var(--text-primary)]"
+              >
+                {d.register.adultBlockedMsg}
+              </p>
+            )}
+
+            {/* LEGAL: terms & privacy consent */}
+            <label className="flex items-start gap-3 min-h-[44px] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={acceptedTerms}
+                onChange={(e) => setAcceptedTerms(e.target.checked)}
+                className="mt-1 h-5 w-5 accent-[#17BEFF] shrink-0"
+              />
+              <span className="text-sm text-[var(--text-secondary)]">
+                {d.register.termsPrefix}
+                <a
+                  href="/rules"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate('/rules');
+                  }}
+                  className="text-[#17BEFF] font-semibold hover:underline"
+                >
+                  {d.register.termsRules}
+                </a>
+                {d.register.termsAnd}
+                <a
+                  href="/privacy"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate('/privacy');
+                  }}
+                  className="text-[#17BEFF] font-semibold hover:underline"
+                >
+                  {d.register.termsPrivacy}
+                </a>
+              </span>
+            </label>
+
+            {termsErr && (
+              <p role="alert" className="text-sm font-semibold text-[#FF5C7A]">
+                {termsErr}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={termsBusy}
+              className="w-full min-h-[44px] rounded-full bg-[#17BEFF] hover:bg-[#6BE3FF] text-[#020F4A] text-sm font-extrabold disabled:opacity-50"
+            >
+              {termsBusy ? d.common.saving : d.login.termsStepSubmit}
+            </button>
+          </form>
+        ) : user ? (
+          <section className="jf-fade-up mt-6 p-6 sm:p-7 rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] space-y-4">
+            {claimedRole && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="p-4 rounded-[16px] border border-[#17BEFF]/55 bg-[#17BEFF]/12 space-y-2.5"
+              >
+                <div className="flex items-center gap-2 text-[#17BEFF] font-extrabold text-sm">
+                  <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+                  <span>{d.login.inviteClaimedTitle(d.common.roles[claimedRole] ?? claimedRole)}</span>
+                </div>
+                <p className="text-xs sm:text-sm text-[var(--text-primary)]">
+                  {d.login.inviteClaimedBody}
+                </p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => navigate('/account/security?next=/admin')}
+                    className="min-h-[44px] px-4 rounded-full bg-[#17BEFF] text-[#020F4A] text-xs sm:text-sm font-extrabold"
+                  >
+                    {d.login.inviteSetupMfaBtn}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/admin')}
+                    className="min-h-[44px] px-4 rounded-full border border-[var(--border-strong)] text-xs sm:text-sm font-bold text-[var(--text-primary)]"
+                  >
+                    {d.login.inviteGoAdminBtn}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <h2 className="text-lg font-extrabold text-[var(--text-primary)]">
+              {d.login.signedInTitle}
+            </h2>
+            <p className="text-sm text-[var(--text-secondary)]">{user.email}</p>
+            {profile?.role && (
               <p className="text-xs font-bold text-[#17BEFF]">
-                {p.login.roleLabel}: {authSnap.profile.role}
+                {d.login.roleLabel}: {d.common.roles[profile.role] ?? profile.role}
               </p>
             )}
             <div className="pt-2 flex flex-wrap gap-2.5">
               <button
                 type="button"
-                onClick={() => navigate('/jobs')}
+                onClick={() => navigate('/account')}
                 className="min-h-[44px] px-5 rounded-full bg-[#17BEFF] text-[#020F4A] text-sm font-extrabold"
               >
-                {p.jobs.title}
+                {d.login.goAccount}
               </button>
               <button
                 type="button"
                 onClick={() => navigate('/deals')}
                 className="min-h-[44px] px-5 rounded-full border border-[var(--border-strong)] text-sm font-bold text-[var(--text-primary)]"
               >
-                {p.common.dealsLink}
+                {d.login.goDeals}
               </button>
-              {canAccessAdmin(authSnap.profile?.role) && (
+              <button
+                type="button"
+                onClick={() => navigate('/jobs')}
+                className="min-h-[44px] px-5 rounded-full border border-[var(--border-strong)] text-sm font-bold text-[var(--text-primary)]"
+              >
+                {d.login.goJobs}
+              </button>
+              {canAccessAdmin(profile?.role) && (
                 <button
                   type="button"
                   onClick={() => navigate('/admin')}
                   className="min-h-[44px] px-5 rounded-full bg-[#0A63FF] text-white text-sm font-bold"
                 >
-                  {p.common.adminLink}
+                  {d.login.goAdmin}
                 </button>
               )}
               <button
@@ -157,12 +363,16 @@ export const LoginPage: React.FC<{ nextPath?: string }> = ({ nextPath = '/jobs' 
                 onClick={() => void handleLogout()}
                 className="min-h-[44px] px-5 rounded-full border border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-secondary)]"
               >
-                {p.common.logout}
+                {d.login.signOut}
               </button>
             </div>
           </section>
         ) : (
-          <section className="jf-fade-up mt-6 p-6 sm:p-7 rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] space-y-5">
+          <form
+            noValidate
+            onSubmit={handleSubmit}
+            className="jf-fade-up mt-6 p-6 sm:p-7 rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] space-y-4"
+          >
             {notice && (
               <p
                 role="status"
@@ -173,150 +383,91 @@ export const LoginPage: React.FC<{ nextPath?: string }> = ({ nextPath = '/jobs' 
               </p>
             )}
 
-            <div role="tablist" className="grid grid-cols-2 gap-2 p-1 rounded-full bg-[var(--bg-page)] border border-[var(--border-subtle)]">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 'password'}
-                onClick={() => {
-                  setTab('password');
-                  setError('');
-                }}
-                className={`min-h-[44px] rounded-full text-xs sm:text-sm font-bold transition-colors ${
-                  tab === 'password'
-                    ? 'bg-[#0A63FF] text-white'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {p.login.tabPassword}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 'magic'}
-                onClick={() => {
-                  setTab('magic');
-                  setError('');
-                }}
-                className={`min-h-[44px] rounded-full text-xs sm:text-sm font-bold transition-colors ${
-                  tab === 'magic'
-                    ? 'bg-[#0A63FF] text-white'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {p.login.tabMagic}
-              </button>
+            <label className="block">
+              <span className="block text-sm font-semibold text-[var(--text-primary)]">
+                {d.common.emailLabel}
+              </span>
+              <input
+                ref={emailRef}
+                type="email"
+                required
+                autoComplete="email"
+                placeholder={d.common.emailPlaceholder}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="mt-1.5 w-full min-h-[44px] px-4 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-page)] text-sm text-[var(--text-primary)]"
+              />
+            </label>
+
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="login-password" className="block text-sm font-semibold text-[var(--text-primary)]">
+                  {d.common.passwordLabel}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => navigate('/forgot-password')}
+                  className="text-xs font-bold text-[#17BEFF] hover:underline min-h-[32px]"
+                >
+                  {d.login.forgotLink}
+                </button>
+              </div>
+              <div className="relative mt-1.5">
+                <input
+                  ref={pwdRef}
+                  id="login-password"
+                  type={showPwd ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full min-h-[44px] pl-4 pr-12 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-page)] text-sm text-[var(--text-primary)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPwd((v) => !v)}
+                  aria-label={showPwd ? d.common.hidePassword : d.common.showPassword}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full inline-flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  {showPwd ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
+                </button>
+              </div>
             </div>
 
-            {tab === 'password' ? (
-              <form onSubmit={handlePasswordSubmit} className="space-y-4">
-                {mode === 'signup' && (
-                  <label className="block">
-                    <span className="block text-sm font-semibold text-[var(--text-primary)]">
-                      {p.login.nameLabel}
-                    </span>
-                    <input
-                      type="text"
-                      value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
-                      placeholder={p.login.namePlaceholder}
-                      className="mt-1.5 w-full min-h-[44px] px-4 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-page)] text-sm text-[var(--text-primary)]"
-                    />
-                  </label>
-                )}
-
-                <label className="block">
-                  <span className="block text-sm font-semibold text-[var(--text-primary)]">
-                    {p.login.emailLabel}
-                  </span>
-                  <input
-                    type="email"
-                    required
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="mt-1.5 w-full min-h-[44px] px-4 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-page)] text-sm text-[var(--text-primary)]"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="block text-sm font-semibold text-[var(--text-primary)]">
-                    {p.login.passwordLabel}
-                  </span>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="mt-1.5 w-full min-h-[44px] px-4 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-page)] text-sm text-[var(--text-primary)]"
-                  />
-                </label>
-
-                {error && (
-                  <p role="alert" className="text-sm font-semibold text-[#FF5C7A]">
-                    {error}
-                  </p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full min-h-[44px] rounded-full bg-[#17BEFF] hover:bg-[#6BE3FF] text-[#020F4A] text-sm font-extrabold disabled:opacity-50"
-                >
-                  {submitting
-                    ? p.common.loading
-                    : mode === 'signin'
-                      ? p.login.submitSignIn
-                      : p.login.submitSignUp}
-                </button>
-
-                <div className="text-center">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode((m) => (m === 'signin' ? 'signup' : 'signin'));
-                      setError('');
-                    }}
-                    className="min-h-[44px] text-xs sm:text-sm font-bold text-[#17BEFF] hover:underline"
-                  >
-                    {mode === 'signin' ? p.login.modeSignUp : p.login.modeSignIn}
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <form onSubmit={handleMagicSubmit} className="space-y-4">
-                <label className="block">
-                  <span className="block text-sm font-semibold text-[var(--text-primary)]">
-                    {p.login.emailLabel}
-                  </span>
-                  <input
-                    type="email"
-                    required
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="mt-1.5 w-full min-h-[44px] px-4 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-page)] text-sm text-[var(--text-primary)]"
-                  />
-                </label>
-
-                {error && (
-                  <p role="alert" className="text-sm font-semibold text-[#FF5C7A]">
-                    {error}
-                  </p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full min-h-[44px] rounded-full bg-[#17BEFF] hover:bg-[#6BE3FF] text-[#020F4A] text-sm font-extrabold disabled:opacity-50"
-                >
-                  {submitting ? p.common.loading : p.login.submitMagic}
-                </button>
-              </form>
+            {lockoutSec > 0 && (
+              <p role="alert" aria-live="polite" className="text-sm font-semibold text-[#F59E0B]">
+                {d.login.lockoutMsg(lockoutSec)}
+              </p>
             )}
-          </section>
+
+            {error && (
+              <p role="alert" className="text-sm font-semibold text-[#FF5C7A]">
+                {error}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting || lockoutSec > 0}
+              className="w-full min-h-[44px] rounded-full bg-[#17BEFF] hover:bg-[#6BE3FF] text-[#020F4A] text-sm font-extrabold disabled:opacity-50"
+            >
+              {submitting
+                ? d.common.loading
+                : lockoutSec > 0
+                  ? d.common.cooldownMsg(lockoutSec)
+                  : d.login.submit}
+            </button>
+
+            <div className="pt-1 text-center">
+              <button
+                type="button"
+                onClick={() => navigate('/register')}
+                className="min-h-[44px] text-sm font-bold text-[#17BEFF] hover:underline"
+              >
+                {d.login.registerLink}
+              </button>
+            </div>
+          </form>
         )}
       </div>
     </div>

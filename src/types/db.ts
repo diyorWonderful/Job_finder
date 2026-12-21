@@ -18,6 +18,8 @@ export type ReportStatus = 'open' | 'in_review' | 'resolved' | 'dismissed';
 export type ReportSeverity = 'low' | 'normal' | 'high';
 export type SanctionKind = 'warning' | 'temp_ban' | 'ban';
 export type AnnouncementLevel = 'info' | 'warning';
+export type AccountStatus = 'active' | 'pending_deletion';
+export type EmployerRequestStatus = 'pending' | 'approved' | 'rejected';
 
 export interface Profile {
   id: string;
@@ -26,9 +28,41 @@ export interface Profile {
   banned: boolean;
   banned_until?: string | null;
   ban_reason?: string | null;
+  adult_confirmed_at?: string | null;
+  terms_accepted_at?: string | null;
+  terms_version?: string | null;
+  locale?: 'ru' | 'uz' | null;
+  account_status?: AccountStatus;
+  deletion_requested_at?: string | null;
   created_at?: string;
   updated_at?: string;
   last_seen_at?: string | null;
+}
+
+export interface StaffInvite {
+  id: string;
+  email_normalized: string;
+  role: UserRole;
+  invited_by: string | null;
+  created_at: string;
+  expires_at: string;
+  used_at: string | null;
+  used_by: string | null;
+  revoked_at: string | null;
+  note: string | null;
+}
+
+export interface EmployerRequest {
+  id: string;
+  user_id: string;
+  company_name: string;
+  website: string | null;
+  details: string;
+  status: EmployerRequestStatus;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+  created_at: string;
 }
 
 export interface AdminProfileRow extends Profile {

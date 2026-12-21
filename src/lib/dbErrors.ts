@@ -10,6 +10,22 @@ const KNOWN_CODES = [
   'LAST_SUPERADMIN',
   'CANNOT_CHANGE_OWN_ROLE',
   'AUDIT_LOG_IMMUTABLE',
+  'BOOTSTRAP_ALREADY_DONE',
+  'NO_INVITE',
+  'ADULT_REQUIRED',
+  'EMAIL_NOT_CONFIRMED',
+  'INVITE_EXISTS',
+  'PENDING_REQUEST_EXISTS',
+  'INVALID_ROLE',
+  'INVALID_EXPIRY',
+  'INVALID_EMAIL',
+  'INVALID_TERMS_VERSION',
+  'INVALID_COMPANY',
+  'INVALID_WEBSITE',
+  'INVALID_DETAILS',
+  'SUPERADMIN_CONFIRM_REQUIRED',
+  'ACCOUNT_PENDING_DELETION',
+  'WEAK_PASSWORD',
   'FILE_TOO_LARGE',
   'INVALID_FILE_TYPE',
   'SUPABASE_NOT_CONFIGURED',
@@ -52,6 +68,12 @@ export function extractDbErrorCode(err: unknown): string {
   }
   if (/invalid login credentials/i.test(haystack)) {
     return 'INVALID_CREDENTIALS';
+  }
+  if (/email not confirmed/i.test(haystack)) {
+    return 'EMAIL_NOT_CONFIRMED';
+  }
+  if (/password should be|weak password/i.test(haystack)) {
+    return 'WEAK_PASSWORD';
   }
   if (/user already registered/i.test(haystack)) {
     return 'USER_EXISTS';
@@ -99,6 +121,70 @@ const MESSAGES: Record<string, { ru: string; uz: string }> = {
   AUDIT_LOG_IMMUTABLE: {
     ru: 'Журнал аудита неизменяем: записи нельзя редактировать или удалять.',
     uz: 'Audit jurnali o‘zgarmas: yozuvlarni tahrirlash yoki o‘chirish mumkin emas.',
+  },
+  BOOTSTRAP_ALREADY_DONE: {
+    ru: 'Первичный superadmin уже назначен. Повторная инициализация заблокирована.',
+    uz: 'Birlamchi superadmin allaqachon tayinlangan. Qayta ishga tushirish bloklangan.', // needs_review
+  },
+  NO_INVITE: {
+    ru: 'Активного приглашения для этой почты не найдено.',
+    uz: 'Ushbu pochta uchun faol taklifnoma topilmadi.', // needs_review
+  },
+  ADULT_REQUIRED: {
+    ru: 'Сейчас регистрация доступна с 18 лет. Подростковые функции включаются по ступеням запуска.',
+    uz: 'Hozir ro‘yxatdan o‘tish 18 yoshdan mavjud. O‘smirlar funksiyalari bosqichma-bosqich yoqiladi.', // needs_review
+  },
+  EMAIL_NOT_CONFIRMED: {
+    ru: 'Почта ещё не подтверждена. Открой письмо со ссылкой подтверждения и попробуй снова.',
+    uz: 'Pochta hali tasdiqlanmagan. Tasdiqlash havolasi bor xatni ochib, qayta urinib ko‘ring.', // needs_review
+  },
+  INVITE_EXISTS: {
+    ru: 'Для этой почты уже есть активное приглашение.',
+    uz: 'Bu pochta uchun faol taklifnoma allaqachon mavjud.', // needs_review
+  },
+  PENDING_REQUEST_EXISTS: {
+    ru: 'У тебя уже есть заявка на рассмотрении. Дождись решения модератора.',
+    uz: 'Sizda allaqachon ko‘rib chiqilayotgan ariza bor. Moderator qarorini kuting.', // needs_review
+  },
+  INVALID_ROLE: {
+    ru: 'Указана недопустимая роль.',
+    uz: 'Noto‘g‘ri rol ko‘rsatilgan.', // needs_review
+  },
+  INVALID_EXPIRY: {
+    ru: 'Срок действия приглашения должен быть от 1 до 14 дней.',
+    uz: 'Taklifnoma amal qilish muddati 1 dan 14 kungacha bo‘lishi kerak.', // needs_review
+  },
+  INVALID_EMAIL: {
+    ru: 'Проверь правильность адреса e-mail.',
+    uz: 'E-mail manzili to‘g‘riligini tekshiring.', // needs_review
+  },
+  INVALID_TERMS_VERSION: {
+    ru: 'Не указана версия правил.',
+    uz: 'Qoidalar versiyasi ko‘rsatilmagan.', // needs_review
+  },
+  INVALID_COMPANY: {
+    ru: 'Название компании должно содержать от 2 до 160 символов.',
+    uz: 'Kompaniya nomi 2 dan 160 tagacha belgidan iborat bo‘lishi kerak.', // needs_review
+  },
+  INVALID_WEBSITE: {
+    ru: 'Сайт должен начинаться с http:// или https://.',
+    uz: 'Sayt manzili http:// yoki https:// bilan boshlanishi kerak.', // needs_review
+  },
+  INVALID_DETAILS: {
+    ru: 'Описание заявки должно содержать от 10 до 1000 символов.',
+    uz: 'Ariza tavsifi 10 dan 1000 tagacha belgidan iborat bo‘lishi kerak.', // needs_review
+  },
+  SUPERADMIN_CONFIRM_REQUIRED: {
+    ru: 'Для приглашения superadmin требуется явное подтверждение.',
+    uz: 'Superadmin taklif qilish uchun aniq tasdiq talab qilinadi.', // needs_review
+  },
+  ACCOUNT_PENDING_DELETION: {
+    ru: 'Аккаунт ожидает удаления. Отмени запрос в кабинете, чтобы продолжить.',
+    uz: 'Akkaunt o‘chirilishni kutmoqda. Davom etish uchun kabinetda so‘rovni bekor qiling.', // needs_review
+  },
+  WEAK_PASSWORD: {
+    ru: 'Пароль слишком простой или короткий. Используй не менее 10 символов.',
+    uz: 'Parol juda oddiy yoki qisqa. Kamida 10 ta belgidan foydalaning.', // needs_review
   },
   FILE_TOO_LARGE: {
     ru: 'Файл слишком большой. Максимальный размер — 512 КБ.',

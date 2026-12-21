@@ -4,6 +4,9 @@ import type { UserRole } from '../types/db';
 export const CURRENT_TERMS_VERSION = '2026-01';
 
 export interface AuthDict {
+  showcase: {
+    bullets: string[];
+  };
   common: {
     backHome: string;
     backLogin: string;
@@ -204,6 +207,13 @@ export interface AuthDict {
 }
 
 const RU_AUTH: AuthDict = {
+  showcase: {
+    bullets: [
+      'Общение только внутри платформы',
+      'Без предоплат и передачи паролей',
+      'Сейчас сервис для 18+',
+    ],
+  },
   common: {
     backHome: '← На главную',
     backLogin: '← Ко входу',
@@ -274,7 +284,7 @@ const RU_AUTH: AuthDict = {
     subtitle: 'Войди по e-mail и паролю, чтобы управлять откликами, сделками и кабинетом.',
     submit: 'Войти',
     forgotLink: 'Забыли пароль?',
-    registerLink: 'Создать аккаунт',
+    registerLink: 'Нет аккаунта? Зарегистрироваться',
     neutralError: 'Неверный e-mail или пароль, либо почта ещё не подтверждена.',
     lockoutMsg: (sec) => `Слишком много неудачных попыток. Подожди ${sec} с.`,
     sessionExpired: 'Сессия завершена из-за неактивности. Войди снова.',
@@ -428,6 +438,13 @@ const RU_AUTH: AuthDict = {
 };
 
 const UZ_AUTH: AuthDict = {
+  showcase: {
+    bullets: [
+      'Muloqot faqat platforma ichida', // needs_review
+      'Oldindan to‘lov va parol so‘rashlarsiz', // needs_review
+      'Hozir servis 18+ uchun', // needs_review
+    ],
+  },
   common: {
     backHome: '← Bosh sahifaga', // needs_review
     backLogin: '← Kirishga', // needs_review
@@ -493,10 +510,10 @@ const UZ_AUTH: AuthDict = {
     metaTitle: 'Kirish — JobFinder', // needs_review
     metaDesc: 'JobFinder akkauntiga kirish.', // needs_review
     title: 'Kirish', // needs_review
-    subtitle: 'Arizalar, bitimlar va kabinetni boshqarish uchun e-mail va parol bilan kiring.', // needs_review
+    subtitle: 'Javoblar, bitimlar va kabinetni boshqarish uchun e-mail va parol bilan kiring.', // needs_review
     submit: 'Kirish', // needs_review
     forgotLink: 'Parolni unutdingizmi?', // needs_review
-    registerLink: 'Akkaunt yaratish', // needs_review
+    registerLink: 'Akkauntingiz yo‘qmi? Ro‘yxatdan o‘ting', // needs_review
     neutralError: 'E-mail yoki parol noto‘g‘ri, yoki pochta hali tasdiqlanmagan.', // needs_review
     lockoutMsg: (sec) => `Urinishlar juda ko‘p. ${sec} soniya kuting.`, // needs_review
     sessionExpired: 'Faolsizlik tufayli sessiya tugadi. Qayta kiring.', // needs_review

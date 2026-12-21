@@ -1,6 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { AlertCircle } from 'lucide-react';
 import { requestPasswordReset } from '../api/auth';
 import { setDynamicMeta } from '../components/SeoHead';
+import { AuthInput } from './auth/AuthInput';
+import { AuthShell, AuthSuccessCheck } from './auth/AuthShell';
 import { FeatureSoon } from './shared/FeatureSoon';
 import { useI18n } from '../i18n';
 import { getAuthDict } from '../i18n/auth';
@@ -22,8 +25,10 @@ export const ForgotPasswordPage: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
+  const [shakeKey, setShakeKey] = useState(0);
   const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
   const [remaining, setRemaining] = useState(0);
+  const emailRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setDynamicMeta(d.forgot.metaTitle, d.forgot.metaDesc);
@@ -50,6 +55,8 @@ export const ForgotPasswordPage: React.FC = () => {
     setSent(false);
     if (!validateEmailFormat(email)) {
       setError(d.common.invalidEmail);
+      setShakeKey((k) => k + 1);
+      emailRef.current?.focus();
       return;
     }
     if (remaining > 0) return;
@@ -60,7 +67,7 @@ export const ForgotPasswordPage: React.FC = () => {
         typeof window !== 'undefined' ? `${window.location.origin}/reset-password` : undefined;
       await requestPasswordReset(email.trim(), redirectTo);
     } catch {
-      // Neutral anti-enumeration message regardless of account existence
+      // Neutral anti-enumeration message
     } finally {
       setBusy(false);
       setSent(true);
@@ -69,79 +76,76 @@ export const ForgotPasswordPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen pt-28 pb-20 px-4 sm:px-8">
-      <div className="mx-auto max-w-[480px] jf-stagger">
-        <button
-          type="button"
-          onClick={() => navigate('/login')}
-          className="min-h-[44px] inline-flex items-center text-sm font-bold text-[#17BEFF] hover:underline"
+    <AuthShell
+      title={d.forgot.title}
+      subtitle={d.forgot.subtitle}
+      backLabel={d.common.backLogin}
+      onBack={() => navigate('/login')}
+    >
+      {!configured ? (
+        <FeatureSoon variant="auth" compact />
+      ) : (
+        <form
+          key={shakeKey}
+          noValidate
+          onSubmit={handleSubmit}
+          className={`space-y-4 ${error ? 'jf-auth-shake' : ''}`}
         >
-          {d.common.backLogin}
-        </button>
+          <AuthInput
+            ref={emailRef}
+            label={d.common.emailLabel}
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(v) => {
+              setEmail(v);
+              setError('');
+            }}
+            error={error}
+          />
 
-        <h1 className="jf-fade-up mt-3 display-section text-[var(--text-primary)]">
-          {d.forgot.title}
-        </h1>
-        <p className="jf-fade-up mt-2 text-sm sm:text-base text-[var(--text-secondary)]">
-          {d.forgot.subtitle}
-        </p>
+          {error && (
+            <p
+              role="alert"
+              aria-live="assertive"
+              className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#FF5C7A]"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{error}</span>
+            </p>
+          )}
 
-        {!configured ? (
-          <div className="mt-6">
-            <FeatureSoon variant="auth" compact />
-          </div>
-        ) : (
-          <form
-            noValidate
-            onSubmit={handleSubmit}
-            className="jf-fade-up mt-6 p-6 sm:p-7 rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] space-y-4"
-          >
-            <label className="block">
-              <span className="block text-sm font-semibold text-[var(--text-primary)]">
-                {d.common.emailLabel}
-              </span>
-              <input
-                type="email"
-                required
-                autoComplete="email"
-                placeholder={d.common.emailPlaceholder}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="mt-1.5 w-full min-h-[44px] px-4 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-page)] text-sm text-[var(--text-primary)]"
-              />
-            </label>
-
-            {error && (
-              <p role="alert" className="text-sm font-semibold text-[#FF5C7A]">
-                {error}
-              </p>
-            )}
-
-            {sent && (
-              <p
-                role="status"
-                aria-live="polite"
-                className="p-3.5 rounded-[12px] border border-[#17BEFF]/45 bg-[#17BEFF]/10 text-xs sm:text-sm font-semibold text-[var(--text-primary)]"
-              >
+          {sent && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-start gap-3 p-3.5 rounded-[14px] border border-[#10B981]/45 bg-[#10B981]/10"
+            >
+              <div className="shrink-0 scale-75 -m-1.5">
+                <AuthSuccessCheck />
+              </div>
+              <p className="text-xs sm:text-sm font-semibold text-[var(--text-primary)]">
                 {d.forgot.neutralSent}
               </p>
-            )}
+            </div>
+          )}
 
-            <button
-              type="submit"
-              disabled={busy || remaining > 0}
-              className="w-full min-h-[44px] rounded-full bg-[#17BEFF] hover:bg-[#6BE3FF] text-[#020F4A] text-sm font-extrabold disabled:opacity-50"
-            >
-              {busy
-                ? d.common.loading
-                : remaining > 0
-                  ? d.common.cooldownMsg(remaining)
-                  : d.forgot.submit}
-            </button>
-          </form>
-        )}
-      </div>
-    </div>
+          <button
+            type="submit"
+            disabled={busy || remaining > 0}
+            className="w-full min-h-[48px] rounded-full bg-[#17BEFF] hover:bg-[#6BE3FF] text-[#020F4A] text-sm font-extrabold disabled:opacity-50"
+          >
+            {busy
+              ? d.common.loading
+              : remaining > 0
+                ? d.common.cooldownMsg(remaining)
+                : d.forgot.submit}
+          </button>
+        </form>
+      )}
+    </AuthShell>
   );
 };
 

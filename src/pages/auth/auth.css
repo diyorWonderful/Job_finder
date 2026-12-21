@@ -1,0 +1,235 @@
+/* Lazy-only styles for AuthShell and AuthInput (0 WebGL, GPU-only transform/opacity) */
+
+.jf-auth-root {
+  position: relative;
+  min-height: 100vh;
+  overflow-x: clip;
+}
+
+/* Slow CSS aurora backdrop (two blurred orbs over brand gradient, static in reduced mode) */
+.jf-auth-aurora {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: radial-gradient(circle at 18% 18%, rgba(10, 99, 255, 0.22), transparent 52%),
+    radial-gradient(circle at 82% 76%, rgba(23, 190, 255, 0.16), transparent 54%);
+}
+
+:root[data-theme='light'] .jf-auth-aurora {
+  background: radial-gradient(circle at 18% 18%, rgba(10, 99, 255, 0.12), transparent 52%),
+    radial-gradient(circle at 82% 76%, rgba(23, 190, 255, 0.14), transparent 54%);
+}
+
+.jf-auth-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(88px);
+  will-change: transform;
+}
+
+.jf-auth-orb-1 {
+  top: -12%;
+  left: -8%;
+  width: 42vw;
+  height: 42vw;
+  max-width: 560px;
+  max-height: 560px;
+  background: rgba(23, 190, 255, 0.2);
+  animation: jf-aurora-drift-1 40s ease-in-out infinite alternate;
+}
+
+.jf-auth-orb-2 {
+  bottom: -14%;
+  right: -6%;
+  width: 38vw;
+  height: 38vw;
+  max-width: 520px;
+  max-height: 520px;
+  background: rgba(10, 99, 255, 0.24);
+  animation: jf-aurora-drift-2 44s ease-in-out infinite alternate;
+}
+
+:root[data-theme='light'] .jf-auth-orb-1 {
+  background: rgba(23, 190, 255, 0.14);
+}
+
+:root[data-theme='light'] .jf-auth-orb-2 {
+  background: rgba(10, 99, 255, 0.12);
+}
+
+@keyframes jf-aurora-drift-1 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(7%, 9%, 0) scale(1.1);
+  }
+}
+
+@keyframes jf-aurora-drift-2 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1.04);
+  }
+  100% {
+    transform: translate3d(-8%, -7%, 0) scale(0.95);
+  }
+}
+
+/* Showcase floating loupe & staggered sparkles */
+.jf-auth-floaty {
+  animation: jf-auth-float 6.2s ease-in-out infinite;
+  transform-origin: center;
+}
+
+.jf-auth-spark {
+  animation: jf-auth-sparkle 3.4s ease-in-out infinite;
+  transform-origin: center;
+}
+
+.jf-auth-spark-2 {
+  animation-delay: 1.1s;
+}
+
+.jf-auth-spark-3 {
+  animation-delay: 2.2s;
+}
+
+@keyframes jf-auth-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-1.5deg);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0) rotate(1.5deg);
+  }
+}
+
+@keyframes jf-auth-sparkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+/* Micro-animations: error shake (<= 200ms) & success checkmark draw */
+.jf-auth-shake {
+  animation: jf-auth-shake-anim 180ms ease-in-out;
+}
+
+@keyframes jf-auth-shake-anim {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(-6px, 0, 0);
+  }
+  75% {
+    transform: translate3d(6px, 0, 0);
+  }
+}
+
+.jf-auth-check-path {
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  animation: jf-auth-draw 420ms ease-out forwards;
+}
+
+@keyframes jf-auth-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Floating-label input */
+.jf-auth-field {
+  position: relative;
+}
+
+.jf-auth-input {
+  width: 100%;
+  min-height: 52px;
+  padding: 1.15rem 1rem 0.45rem;
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font-size: 0.92rem;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.jf-auth-input-has-btn {
+  padding-right: 3.1rem;
+}
+
+.jf-auth-input:focus-visible {
+  outline: none;
+  border-color: #17beff;
+  box-shadow: 0 0 0 3px rgba(23, 190, 255, 0.28);
+}
+
+.jf-auth-input[aria-invalid='true'] {
+  border-color: #ff5c7a;
+}
+
+.jf-auth-input[aria-invalid='true']:focus-visible {
+  box-shadow: 0 0 0 3px rgba(255, 92, 122, 0.25);
+}
+
+.jf-auth-label {
+  position: absolute;
+  left: 1rem;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  pointer-events: none;
+  transition: transform 150ms ease, font-size 150ms ease, color 150ms ease, top 150ms ease;
+  transform-origin: left top;
+}
+
+.jf-auth-input:focus + .jf-auth-label,
+.jf-auth-input:not(:placeholder-shown) + .jf-auth-label {
+  top: 0.48rem;
+  transform: translateY(0);
+  font-size: 0.7rem;
+  color: #17beff;
+}
+
+.jf-auth-input[aria-invalid='true']:focus + .jf-auth-label,
+.jf-auth-input[aria-invalid='true']:not(:placeholder-shown) + .jf-auth-label {
+  color: #ff5c7a;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jf-auth-orb,
+  .jf-auth-floaty,
+  .jf-auth-spark,
+  .jf-auth-shake,
+  .jf-auth-check-path {
+    animation: none;
+  }
+  .jf-auth-check-path {
+    stroke-dashoffset: 0;
+  }
+}
+
+:root[data-motion='reduced'] .jf-auth-orb,
+:root[data-motion='reduced'] .jf-auth-floaty,
+:root[data-motion='reduced'] .jf-auth-spark,
+:root[data-motion='reduced'] .jf-auth-shake,
+:root[data-motion='reduced'] .jf-auth-check-path {
+  animation: none;
+}
+
+:root[data-motion='reduced'] .jf-auth-check-path {
+  stroke-dashoffset: 0;
+}

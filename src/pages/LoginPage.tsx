@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import { AlertCircle, ShieldCheck } from 'lucide-react';
 import {
   acceptTermsRpc,
   claimStaffInviteRpc,
@@ -8,6 +8,8 @@ import {
 } from '../api/auth';
 import { setDynamicMeta } from '../components/SeoHead';
 import { FeatureSoon } from './shared/FeatureSoon';
+import { AuthInput } from './auth/AuthInput';
+import { AuthShell } from './auth/AuthShell';
 import { useI18n } from '../i18n';
 import { CURRENT_TERMS_VERSION, getAuthDict } from '../i18n/auth';
 import { refreshAuthSession, useAuthSession } from '../lib/authStore';
@@ -33,17 +35,17 @@ export const LoginPage: React.FC<{ nextPath?: string }> = ({ nextPath = '/accoun
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPwd, setShowPwd] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [shakeKey, setShakeKey] = useState(0);
+  const [emailErr, setEmailErr] = useState('');
+  const [pwdErr, setPwdErr] = useState('');
   const [notice] = useState(sessionExpired ? d.login.sessionExpired : '');
 
-  // Client-side lockout pause after 5 failed attempts (server rate limit remains authoritative)
   const [failedCount, setFailedCount] = useState(0);
   const [lockoutUntil, setLockoutUntil] = useState<number | null>(null);
   const [lockoutSec, setLockoutSec] = useState(0);
 
-  // Post-login onboarding: terms & invite claim
   const [isAdult, setIsAdult] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [termsBusy, setTermsBusy] = useState(false);
@@ -78,7 +80,6 @@ export const LoginPage: React.FC<{ nextPath?: string }> = ({ nextPath = '/accoun
     return () => window.clearInterval(id);
   }, [lockoutUntil]);
 
-  // Auto-claim staff invite once per authenticated session after terms are accepted
   useEffect(() => {
     if (!user || !profile || !profile.terms_accepted_at) return;
     if (inviteCheckedForRef.current === user.id) return;
@@ -111,16 +112,20 @@ export const LoginPage: React.FC<{ nextPath?: string }> = ({ nextPath = '/accoun
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setEmailErr('');
+    setPwdErr('');
 
     if (lockoutSec > 0) return;
 
     if (!validateEmailFormat(email)) {
-      setError(d.common.invalidEmail);
+      setEmailErr(d.common.invalidEmail);
+      setShakeKey((k) => k + 1);
       emailRef.current?.focus();
       return;
     }
     if (!password) {
-      setError(d.login.neutralError);
+      setPwdErr(d.login.neutralError);
+      setShakeKey((k) => k + 1);
       pwdRef.current?.focus();
       return;
     }
@@ -138,8 +143,8 @@ export const LoginPage: React.FC<{ nextPath?: string }> = ({ nextPath = '/accoun
       if (nextCount >= CLIENT_LOGIN_MAX_ATTEMPTS) {
         setLockoutUntil(Date.now() + CLIENT_LOGIN_COOLDOWN_MS);
       }
-      // Neutral message prevents revealing whether e-mail exists or is unconfirmed
       setError(d.login.neutralError);
+      setShakeKey((k) => k + 1);
     } finally {
       setSubmitting(false);
     }
@@ -180,298 +185,285 @@ export const LoginPage: React.FC<{ nextPath?: string }> = ({ nextPath = '/accoun
   const needsTermsStep = Boolean(user && profile && !profile.terms_accepted_at);
 
   return (
-    <div className="min-h-screen pt-28 pb-20 px-4 sm:px-8">
-      <div className="mx-auto max-w-[480px] jf-stagger">
-        <button
-          type="button"
-          onClick={() => navigate('/')}
-          className="min-h-[44px] inline-flex items-center text-sm font-bold text-[#17BEFF] hover:underline"
-        >
-          {d.common.backHome}
-        </button>
+    <AuthShell
+      title={d.login.title}
+      subtitle={d.login.subtitle}
+      backLabel={d.common.backHome}
+      onBack={() => navigate('/')}
+    >
+      {!configured ? (
+        <FeatureSoon variant="auth" compact />
+      ) : loading ? (
+        <div className="jf-skeleton h-52 rounded-[16px]" />
+      ) : needsTermsStep ? (
+        <form onSubmit={handleAcceptTerms} className="space-y-4">
+          <h2 className="text-xl font-extrabold text-[var(--text-primary)]">
+            {d.login.termsStepTitle}
+          </h2>
+          <p className="text-sm text-[var(--text-secondary)]">{d.login.termsStepDesc}</p>
 
-        <h1 className="jf-fade-up mt-3 display-section text-[var(--text-primary)]">
-          {d.login.title}
-        </h1>
-        <p className="jf-fade-up mt-2 text-sm sm:text-base text-[var(--text-secondary)]">
-          {d.login.subtitle}
-        </p>
+          <label className="flex items-start gap-3 min-h-[44px] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isAdult}
+              onChange={(e) => {
+                setIsAdult(e.target.checked);
+                if (e.target.checked) setAdultBlocked(false);
+              }}
+              className="mt-1 h-5 w-5 accent-[#17BEFF] shrink-0"
+            />
+            <span className="text-sm text-[var(--text-primary)]">{d.register.adultLabel}</span>
+          </label>
 
-        {!configured ? (
-          <div className="mt-6">
-            <FeatureSoon variant="auth" compact />
-          </div>
-        ) : loading ? (
-          <div className="mt-6 jf-skeleton h-64 rounded-[24px]" />
-        ) : needsTermsStep ? (
-          <form
-            onSubmit={handleAcceptTerms}
-            className="jf-fade-up mt-6 p-6 sm:p-7 rounded-[24px] border border-[#17BEFF]/45 bg-[var(--bg-surface)] space-y-4"
-          >
-            <h2 className="text-xl font-extrabold text-[var(--text-primary)]">
-              {d.login.termsStepTitle}
-            </h2>
-            <p className="text-sm text-[var(--text-secondary)]">{d.login.termsStepDesc}</p>
-
-            {/* LEGAL: 18+ confirmation */}
-            <label className="flex items-start gap-3 min-h-[44px] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isAdult}
-                onChange={(e) => {
-                  setIsAdult(e.target.checked);
-                  if (e.target.checked) setAdultBlocked(false);
-                }}
-                className="mt-1 h-5 w-5 accent-[#17BEFF] shrink-0"
-              />
-              <span className="text-sm text-[var(--text-primary)]">{d.register.adultLabel}</span>
-            </label>
-
-            {adultBlocked && (
-              <p
-                role="status"
-                aria-live="polite"
-                className="p-3 rounded-[12px] border border-[#17BEFF]/45 bg-[#17BEFF]/10 text-xs sm:text-sm text-[var(--text-primary)]"
-              >
-                {d.register.adultBlockedMsg}
-              </p>
-            )}
-
-            {/* LEGAL: terms & privacy consent */}
-            <label className="flex items-start gap-3 min-h-[44px] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={acceptedTerms}
-                onChange={(e) => setAcceptedTerms(e.target.checked)}
-                className="mt-1 h-5 w-5 accent-[#17BEFF] shrink-0"
-              />
-              <span className="text-sm text-[var(--text-secondary)]">
-                {d.register.termsPrefix}
-                <a
-                  href="/rules"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate('/rules');
-                  }}
-                  className="text-[#17BEFF] font-semibold hover:underline"
-                >
-                  {d.register.termsRules}
-                </a>
-                {d.register.termsAnd}
-                <a
-                  href="/privacy"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate('/privacy');
-                  }}
-                  className="text-[#17BEFF] font-semibold hover:underline"
-                >
-                  {d.register.termsPrivacy}
-                </a>
-              </span>
-            </label>
-
-            {termsErr && (
-              <p role="alert" className="text-sm font-semibold text-[#FF5C7A]">
-                {termsErr}
-              </p>
-            )}
-
-            <button
-              type="submit"
-              disabled={termsBusy}
-              className="w-full min-h-[44px] rounded-full bg-[#17BEFF] hover:bg-[#6BE3FF] text-[#020F4A] text-sm font-extrabold disabled:opacity-50"
+          {adultBlocked && (
+            <p
+              role="status"
+              aria-live="polite"
+              className="p-3 rounded-[12px] border border-[#17BEFF]/45 bg-[#17BEFF]/10 text-xs sm:text-sm text-[var(--text-primary)]"
             >
-              {termsBusy ? d.common.saving : d.login.termsStepSubmit}
-            </button>
-          </form>
-        ) : user ? (
-          <section className="jf-fade-up mt-6 p-6 sm:p-7 rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] space-y-4">
-            {claimedRole && (
-              <div
-                role="status"
-                aria-live="polite"
-                className="p-4 rounded-[16px] border border-[#17BEFF]/55 bg-[#17BEFF]/12 space-y-2.5"
-              >
-                <div className="flex items-center gap-2 text-[#17BEFF] font-extrabold text-sm">
-                  <ShieldCheck className="w-5 h-5" aria-hidden="true" />
-                  <span>{d.login.inviteClaimedTitle(d.common.roles[claimedRole] ?? claimedRole)}</span>
-                </div>
-                <p className="text-xs sm:text-sm text-[var(--text-primary)]">
-                  {d.login.inviteClaimedBody}
-                </p>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => navigate('/account/security?next=/admin')}
-                    className="min-h-[44px] px-4 rounded-full bg-[#17BEFF] text-[#020F4A] text-xs sm:text-sm font-extrabold"
-                  >
-                    {d.login.inviteSetupMfaBtn}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/admin')}
-                    className="min-h-[44px] px-4 rounded-full border border-[var(--border-strong)] text-xs sm:text-sm font-bold text-[var(--text-primary)]"
-                  >
-                    {d.login.inviteGoAdminBtn}
-                  </button>
-                </div>
-              </div>
-            )}
+              {d.register.adultBlockedMsg}
+            </p>
+          )}
 
-            <h2 className="text-lg font-extrabold text-[var(--text-primary)]">
-              {d.login.signedInTitle}
-            </h2>
-            <p className="text-sm text-[var(--text-secondary)]">{user.email}</p>
-            {profile?.role && (
-              <p className="text-xs font-bold text-[#17BEFF]">
-                {d.login.roleLabel}: {d.common.roles[profile.role] ?? profile.role}
+          <label className="flex items-start gap-3 min-h-[44px] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={acceptedTerms}
+              onChange={(e) => setAcceptedTerms(e.target.checked)}
+              className="mt-1 h-5 w-5 accent-[#17BEFF] shrink-0"
+            />
+            <span className="text-sm text-[var(--text-secondary)]">
+              {d.register.termsPrefix}
+              <a
+                href="/rules"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/rules');
+                }}
+                className="text-[#17BEFF] font-semibold hover:underline"
+              >
+                {d.register.termsRules}
+              </a>
+              {d.register.termsAnd}
+              <a
+                href="/privacy"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/privacy');
+                }}
+                className="text-[#17BEFF] font-semibold hover:underline"
+              >
+                {d.register.termsPrivacy}
+              </a>
+            </span>
+          </label>
+
+          {termsErr && (
+            <p
+              role="alert"
+              aria-live="assertive"
+              className="flex items-center gap-2 text-sm font-semibold text-[#FF5C7A]"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{termsErr}</span>
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={termsBusy}
+            className="w-full min-h-[48px] rounded-full bg-[#17BEFF] hover:bg-[#6BE3FF] text-[#020F4A] text-sm font-extrabold disabled:opacity-50"
+          >
+            {termsBusy ? d.common.saving : d.login.termsStepSubmit}
+          </button>
+        </form>
+      ) : user ? (
+        <div className="space-y-4">
+          {claimedRole && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="p-4 rounded-[16px] border border-[#17BEFF]/55 bg-[#17BEFF]/12 space-y-2.5"
+            >
+              <div className="flex items-center gap-2 text-[#17BEFF] font-extrabold text-sm">
+                <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+                <span>{d.login.inviteClaimedTitle(d.common.roles[claimedRole] ?? claimedRole)}</span>
+              </div>
+              <p className="text-xs sm:text-sm text-[var(--text-primary)]">
+                {d.login.inviteClaimedBody}
               </p>
-            )}
-            <div className="pt-2 flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                onClick={() => navigate('/account')}
-                className="min-h-[44px] px-5 rounded-full bg-[#17BEFF] text-[#020F4A] text-sm font-extrabold"
-              >
-                {d.login.goAccount}
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/deals')}
-                className="min-h-[44px] px-5 rounded-full border border-[var(--border-strong)] text-sm font-bold text-[var(--text-primary)]"
-              >
-                {d.login.goDeals}
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/jobs')}
-                className="min-h-[44px] px-5 rounded-full border border-[var(--border-strong)] text-sm font-bold text-[var(--text-primary)]"
-              >
-                {d.login.goJobs}
-              </button>
-              {canAccessAdmin(profile?.role) && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => navigate('/account/security?next=/admin')}
+                  className="min-h-[44px] px-4 rounded-full bg-[#17BEFF] text-[#020F4A] text-xs sm:text-sm font-extrabold"
+                >
+                  {d.login.inviteSetupMfaBtn}
+                </button>
                 <button
                   type="button"
                   onClick={() => navigate('/admin')}
-                  className="min-h-[44px] px-5 rounded-full bg-[#0A63FF] text-white text-sm font-bold"
+                  className="min-h-[44px] px-4 rounded-full border border-[var(--border-strong)] text-xs sm:text-sm font-bold text-[var(--text-primary)]"
                 >
-                  {d.login.goAdmin}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => void handleLogout()}
-                className="min-h-[44px] px-5 rounded-full border border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-secondary)]"
-              >
-                {d.login.signOut}
-              </button>
-            </div>
-          </section>
-        ) : (
-          <form
-            noValidate
-            onSubmit={handleSubmit}
-            className="jf-fade-up mt-6 p-6 sm:p-7 rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] space-y-4"
-          >
-            {notice && (
-              <p
-                role="status"
-                aria-live="polite"
-                className="p-3.5 rounded-[12px] border border-[#17BEFF]/50 bg-[#17BEFF]/12 text-xs sm:text-sm font-semibold text-[var(--text-primary)]"
-              >
-                {notice}
-              </p>
-            )}
-
-            <label className="block">
-              <span className="block text-sm font-semibold text-[var(--text-primary)]">
-                {d.common.emailLabel}
-              </span>
-              <input
-                ref={emailRef}
-                type="email"
-                required
-                autoComplete="email"
-                placeholder={d.common.emailPlaceholder}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="mt-1.5 w-full min-h-[44px] px-4 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-page)] text-sm text-[var(--text-primary)]"
-              />
-            </label>
-
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor="login-password" className="block text-sm font-semibold text-[var(--text-primary)]">
-                  {d.common.passwordLabel}
-                </label>
-                <button
-                  type="button"
-                  onClick={() => navigate('/forgot-password')}
-                  className="text-xs font-bold text-[#17BEFF] hover:underline min-h-[32px]"
-                >
-                  {d.login.forgotLink}
-                </button>
-              </div>
-              <div className="relative mt-1.5">
-                <input
-                  ref={pwdRef}
-                  id="login-password"
-                  type={showPwd ? 'text' : 'password'}
-                  required
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full min-h-[44px] pl-4 pr-12 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-page)] text-sm text-[var(--text-primary)]"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPwd((v) => !v)}
-                  aria-label={showPwd ? d.common.hidePassword : d.common.showPassword}
-                  className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full inline-flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                >
-                  {showPwd ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
+                  {d.login.inviteGoAdminBtn}
                 </button>
               </div>
             </div>
+          )}
 
-            {lockoutSec > 0 && (
-              <p role="alert" aria-live="polite" className="text-sm font-semibold text-[#F59E0B]">
-                {d.login.lockoutMsg(lockoutSec)}
-              </p>
-            )}
-
-            {error && (
-              <p role="alert" className="text-sm font-semibold text-[#FF5C7A]">
-                {error}
-              </p>
-            )}
-
+          <h2 className="text-lg font-extrabold text-[var(--text-primary)]">
+            {d.login.signedInTitle}
+          </h2>
+          <p className="text-sm text-[var(--text-secondary)]">{user.email}</p>
+          {profile?.role && (
+            <p className="text-xs font-bold text-[#17BEFF]">
+              {d.login.roleLabel}: {d.common.roles[profile.role] ?? profile.role}
+            </p>
+          )}
+          <div className="pt-2 flex flex-wrap gap-2.5">
             <button
-              type="submit"
-              disabled={submitting || lockoutSec > 0}
-              className="w-full min-h-[44px] rounded-full bg-[#17BEFF] hover:bg-[#6BE3FF] text-[#020F4A] text-sm font-extrabold disabled:opacity-50"
+              type="button"
+              onClick={() => navigate('/account')}
+              className="min-h-[44px] px-5 rounded-full bg-[#17BEFF] text-[#020F4A] text-sm font-extrabold"
             >
-              {submitting
-                ? d.common.loading
-                : lockoutSec > 0
-                  ? d.common.cooldownMsg(lockoutSec)
-                  : d.login.submit}
+              {d.login.goAccount}
             </button>
-
-            <div className="pt-1 text-center">
+            <button
+              type="button"
+              onClick={() => navigate('/deals')}
+              className="min-h-[44px] px-5 rounded-full border border-[var(--border-strong)] text-sm font-bold text-[var(--text-primary)]"
+            >
+              {d.login.goDeals}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/jobs')}
+              className="min-h-[44px] px-5 rounded-full border border-[var(--border-strong)] text-sm font-bold text-[var(--text-primary)]"
+            >
+              {d.login.goJobs}
+            </button>
+            {canAccessAdmin(profile?.role) && (
               <button
                 type="button"
-                onClick={() => navigate('/register')}
-                className="min-h-[44px] text-sm font-bold text-[#17BEFF] hover:underline"
+                onClick={() => navigate('/admin')}
+                className="min-h-[44px] px-5 rounded-full bg-[#0A63FF] text-white text-sm font-bold"
               >
-                {d.login.registerLink}
+                {d.login.goAdmin}
               </button>
-            </div>
-          </form>
-        )}
-      </div>
-    </div>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="min-h-[44px] px-5 rounded-full border border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-secondary)]"
+            >
+              {d.login.signOut}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form
+          key={shakeKey}
+          noValidate
+          onSubmit={handleSubmit}
+          className={`space-y-4 ${error || emailErr || pwdErr ? 'jf-auth-shake' : ''}`}
+        >
+          {notice && (
+            <p
+              role="status"
+              aria-live="polite"
+              className="p-3.5 rounded-[12px] border border-[#17BEFF]/50 bg-[#17BEFF]/12 text-xs sm:text-sm font-semibold text-[var(--text-primary)]"
+            >
+              {notice}
+            </p>
+          )}
+
+          <AuthInput
+            ref={emailRef}
+            label={d.common.emailLabel}
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(v) => {
+              setEmail(v);
+              setEmailErr('');
+            }}
+            error={emailErr}
+          />
+
+          <AuthInput
+            ref={pwdRef}
+            label={d.common.passwordLabel}
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(v) => {
+              setPassword(v);
+              setPwdErr('');
+            }}
+            error={pwdErr}
+            showPasswordLabel={d.common.showPassword}
+            hidePasswordLabel={d.common.hidePassword}
+          />
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => navigate('/forgot-password')}
+              className="text-xs font-bold text-[#17BEFF] hover:underline min-h-[36px] rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17BEFF]"
+            >
+              {d.login.forgotLink}
+            </button>
+          </div>
+
+          {lockoutSec > 0 && (
+            <p
+              role="alert"
+              aria-live="assertive"
+              className="flex items-center gap-2 p-3 rounded-[12px] border border-[#F59E0B]/50 bg-[#F59E0B]/10 text-xs sm:text-sm font-semibold text-[#F59E0B]"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{d.login.lockoutMsg(lockoutSec)}</span>
+            </p>
+          )}
+
+          {error && (
+            <p
+              role="alert"
+              aria-live="assertive"
+              className="flex items-center gap-2 p-3 rounded-[12px] border border-[#FF5C7A]/45 bg-[#FF5C7A]/10 text-xs sm:text-sm font-semibold text-[#FF5C7A]"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{error}</span>
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={submitting || lockoutSec > 0}
+            className="w-full min-h-[48px] rounded-full bg-[#17BEFF] hover:bg-[#6BE3FF] text-[#020F4A] text-sm font-extrabold disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17BEFF]"
+          >
+            {submitting
+              ? d.common.loading
+              : lockoutSec > 0
+                ? d.common.cooldownMsg(lockoutSec)
+                : d.login.submit}
+          </button>
+
+          <div className="pt-1 text-center">
+            <button
+              type="button"
+              onClick={() => navigate('/register')}
+              className="min-h-[44px] text-sm font-bold text-[#17BEFF] hover:underline rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17BEFF]"
+            >
+              {d.login.registerLink}
+            </button>
+          </div>
+        </form>
+      )}
+    </AuthShell>
   );
 };
 

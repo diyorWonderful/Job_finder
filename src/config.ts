@@ -8,6 +8,7 @@ import {
   SUPPORT_EMAIL,
   SUPPORT_TELEGRAM_HANDLE,
   SUPPORT_TELEGRAM_URL,
+  TEEN_STAGE_ENABLED,
 } from './config/site';
 
 export {
@@ -20,6 +21,7 @@ export {
   SUPPORT_EMAIL,
   SUPPORT_TELEGRAM_HANDLE,
   SUPPORT_TELEGRAM_URL,
+  TEEN_STAGE_ENABLED,
 };
 
 export const CONFIG = {
@@ -32,11 +34,22 @@ export const CONFIG = {
   supportTelegramUrl: SUPPORT_TELEGRAM_URL,
   legalReviewed: LEGAL_REVIEWED,
   indexingEnabled: INDEXING_ENABLED,
+  teenStageEnabled: TEEN_STAGE_ENABLED,
   siteUrl: SITE_URL,
   version: SITE_VERSION,
 } as const;
 
-export type AppRoute = '/' | '/rules' | '/safety' | '/privacy' | '/support' | '/404';
+export type AppRoute =
+  | '/'
+  | '/rules'
+  | '/safety'
+  | '/privacy'
+  | '/support'
+  | '/jobs'
+  | '/login'
+  | '/deals'
+  | '/admin'
+  | '/404';
 export type Lang = 'ru' | 'uz';
 export type Theme = 'dark' | 'light';
 export type MotionMode = 'full' | 'lite' | 'reduced';

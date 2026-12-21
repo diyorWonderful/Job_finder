@@ -418,6 +418,31 @@ html[data-motion="reduced"] *::after {
   transition-duration: 0.001ms !important;
 }
 
+/* Shimmer skeleton loader (used on /jobs, /deals, /admin) */
+@keyframes jf-skeleton-kf {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.jf-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(107, 227, 255, 0.08) 25%,
+    rgba(107, 227, 255, 0.18) 50%,
+    rgba(107, 227, 255, 0.08) 75%
+  );
+  background-size: 200% 100%;
+  animation: jf-skeleton-kf 1.4s ease-in-out infinite;
+}
+
+html[data-motion="reduced"] .jf-skeleton {
+  animation: none !important;
+}
+
 /* Focus rings */
 :focus-visible {
   outline: 2px solid var(--cyan-400);

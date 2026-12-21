@@ -25,9 +25,29 @@ import { SeoHead } from './components/SeoHead';
 import { detectQualityTier } from './three/quality';
 
 const LazyScene3DBackground = React.lazy(() => import('./three/Scene3DBackground'));
+const LazyJobsPage = React.lazy(() => import('./pages/JobsPage'));
+const LazyJobDetailPage = React.lazy(() => import('./pages/JobDetailPage'));
+const LazyLoginPage = React.lazy(() => import('./pages/LoginPage'));
+const LazyDealsPage = React.lazy(() => import('./pages/DealsPage'));
+const LazyDealDetailPage = React.lazy(() => import('./pages/DealDetailPage'));
+const LazyAdminApp = React.lazy(() => import('./pages/admin/AdminApp'));
+
+const PageSkeletonFallback: React.FC = () => (
+  <div className="min-h-screen pt-28 pb-20 px-4 sm:px-8">
+    <div className="mx-auto max-w-[1160px] space-y-4">
+      <div className="jf-skeleton h-10 w-56 rounded-[12px]" />
+      <div className="jf-skeleton h-5 w-80 max-w-full rounded-[8px]" />
+      <div className="mt-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="jf-skeleton h-44 rounded-[20px]" />
+        <div className="jf-skeleton h-44 rounded-[20px]" />
+        <div className="jf-skeleton h-44 rounded-[20px]" />
+      </div>
+    </div>
+  </div>
+);
 
 const AppShell: React.FC = () => {
-  const { route } = useRouter();
+  const { route, parsed, pathname } = useRouter();
   const { t } = useI18n();
   const {
     isFull,
@@ -39,7 +59,8 @@ const AppShell: React.FC = () => {
     dismissFpsNotice,
   } = useMotionMode();
 
-  const isHome = route === '/';
+  const isHome = parsed.kind === 'home';
+  const isAdmin = parsed.kind === 'admin';
   const [footerNearView, setFooterNearView] = useState(false);
   const [scene3dMounted, setScene3dMounted] = useState(false);
   const [scene3dReady, setScene3dReady] = useState(false);
@@ -53,8 +74,8 @@ const AppShell: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    return initScrollEngine(isReduced || isSafeMode);
-  }, [isReduced, isSafeMode]);
+    return initScrollEngine(isReduced || isSafeMode || isAdmin);
+  }, [isReduced, isSafeMode, isAdmin]);
 
   // Mutual exclusion between site-wide 3D background and FooterLogoCanvas (<= 2 live WebGL contexts)
   useEffect(() => {
@@ -94,13 +115,88 @@ const AppShell: React.FC = () => {
     smoothScrollTo('#roadmap');
   };
 
+  if (isAdmin) {
+    return (
+      <div className="min-h-screen bg-[var(--bg-page)] text-[var(--text-primary)]">
+        <SeoHead route={route} pathname={pathname} />
+        <Suspense
+          fallback={
+            <div className="min-h-screen p-8 space-y-4">
+              <div className="jf-skeleton h-9 w-56 rounded-[10px]" />
+              <div className="jf-skeleton h-64 w-full rounded-[16px]" />
+            </div>
+          }
+        >
+          <LazyAdminApp section={parsed.section} />
+        </Suspense>
+      </div>
+    );
+  }
+
   const canAttempt3D =
     hydratedAfterPaint && isHome && isFull && !isSafeMode && hasWebGL && qualityTier !== 'low';
   const shouldActivate3D = canAttempt3D && !footerNearView && !footerCanvasMounted;
 
+  const renderPageContent = () => {
+    switch (parsed.kind) {
+      case 'home':
+        return (
+          <>
+            <HeroDive show3DLens={scene3dReady} onScrollToBoard={scrollToNext} />
+            <RoadmapSection />
+            <ChecklistSection />
+            <RequestBoardSection />
+            <OfferScannerSection />
+            <SafetySection />
+            <StagesSection />
+            <RolesSection />
+            <AcademySection />
+            <MarqueeFaqFooter
+              canMountFooterWebGL={isHome && footerNearView && !scene3dMounted}
+              onFooterWebglActiveChange={handleFooterWebglChange}
+            />
+          </>
+        );
+      case 'calm':
+        return <CalmPages route={parsed.route} />;
+      case 'jobs':
+        return (
+          <Suspense fallback={<PageSkeletonFallback />}>
+            <LazyJobsPage />
+          </Suspense>
+        );
+      case 'job-detail':
+        return (
+          <Suspense fallback={<PageSkeletonFallback />}>
+            <LazyJobDetailPage slug={parsed.slug} />
+          </Suspense>
+        );
+      case 'login':
+        return (
+          <Suspense fallback={<PageSkeletonFallback />}>
+            <LazyLoginPage nextPath={parsed.nextPath} />
+          </Suspense>
+        );
+      case 'deals':
+        return (
+          <Suspense fallback={<PageSkeletonFallback />}>
+            <LazyDealsPage />
+          </Suspense>
+        );
+      case 'deal-detail':
+        return (
+          <Suspense fallback={<PageSkeletonFallback />}>
+            <LazyDealDetailPage dealId={parsed.id} />
+          </Suspense>
+        );
+      default:
+        return <CalmPages route="/404" />;
+    }
+  };
+
   return (
     <div className="relative min-h-screen">
-      <SeoHead route={route} />
+      <SeoHead route={route} pathname={pathname} />
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-toast)] focus:px-4 focus:py-2 focus:rounded-full focus:bg-[#17BEFF] focus:text-[#020F4A] focus:font-bold"
@@ -136,25 +232,7 @@ const AppShell: React.FC = () => {
       <Header />
 
       <main id="main-content" tabIndex={-1} className="relative z-[1]">
-        {isHome ? (
-          <>
-            <HeroDive show3DLens={scene3dReady} onScrollToBoard={scrollToNext} />
-            <RoadmapSection />
-            <ChecklistSection />
-            <RequestBoardSection />
-            <OfferScannerSection />
-            <SafetySection />
-            <StagesSection />
-            <RolesSection />
-            <AcademySection />
-            <MarqueeFaqFooter
-              canMountFooterWebGL={isHome && footerNearView && !scene3dMounted}
-              onFooterWebglActiveChange={handleFooterWebglChange}
-            />
-          </>
-        ) : (
-          <CalmPages route={route} />
-        )}
+        {renderPageContent()}
       </main>
 
       {showFpsNotice && (

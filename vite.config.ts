@@ -21,6 +21,9 @@ export default defineConfig({
           if (id.includes('@shadergradient')) {
             return 'vendor-shader';
           }
+          if (id.includes('@supabase')) {
+            return 'vendor-supabase';
+          }
           return undefined;
         },
       },

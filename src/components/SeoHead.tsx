@@ -37,15 +37,48 @@ function upsertLink(rel: string, href: string, hreflang?: string) {
   document.head.appendChild(el);
 }
 
-export const SeoHead: React.FC<{ route: AppRoute }> = ({ route }) => {
+const JOB_POSTING_SCRIPT_ID = 'jf-jsonld-jobposting';
+
+export function setJobPostingJsonLd(payload: Record<string, unknown> | null): void {
+  if (typeof document === 'undefined') return;
+  const existing = document.getElementById(JOB_POSTING_SCRIPT_ID);
+  if (!payload || !INDEXING_ENABLED) {
+    existing?.remove();
+    return;
+  }
+  const script = (existing as HTMLScriptElement | null) ?? document.createElement('script');
+  script.id = JOB_POSTING_SCRIPT_ID;
+  script.type = 'application/ld+json';
+  script.textContent = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'JobPosting',
+    ...payload,
+  });
+  if (!existing) {
+    document.head.appendChild(script);
+  }
+}
+
+export function setDynamicMeta(title: string, description: string): void {
+  if (typeof document === 'undefined') return;
+  document.title = title;
+  upsertMeta('meta[name="description"]', 'name', 'description', description);
+  upsertMeta('meta[property="og:title"]', 'property', 'og:title', title);
+  upsertMeta('meta[property="og:description"]', 'property', 'og:description', description);
+}
+
+export const SeoHead: React.FC<{ route: AppRoute; pathname?: string }> = ({ route, pathname }) => {
   const { lang, t } = useI18n();
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
 
     const isLegal = route === '/rules' || route === '/safety' || route === '/privacy';
+    const isPrivateRoute = route === '/login' || route === '/deals' || route === '/admin';
+    const isJobs = route === '/jobs';
     const is404 = route === '/404';
-    const allowIndex = INDEXING_ENABLED && !is404 && (!isLegal || LEGAL_REVIEWED);
+    const allowIndex =
+      INDEXING_ENABLED && !is404 && !isPrivateRoute && (!isLegal || LEGAL_REVIEWED) && (!isJobs || INDEXING_ENABLED);
 
     let title =
       lang === 'uz'
@@ -68,6 +101,27 @@ export const SeoHead: React.FC<{ route: AppRoute }> = ({ route }) => {
     } else if (route === '/privacy') {
       title = `${t.pages.privacy.title} — JobFinder`;
       description = t.pages.privacy.subtitle;
+    } else if (route === '/jobs') {
+      title = lang === 'uz' ? 'Vakansiyalar — JobFinder' : 'Вакансии — JobFinder';
+      description =
+        lang === 'uz'
+          ? 'JobFinder platformasida e’lon qilingan dolzarb vakansiyalar va topshiriqlar.'
+          : 'Актуальные опубликованные вакансии и задачи на платформе JobFinder.';
+    } else if (route === '/login') {
+      title = lang === 'uz' ? 'Kirish — JobFinder' : 'Вход — JobFinder';
+      description =
+        lang === 'uz'
+          ? 'Vakansiyalarga ariza yuborish va bitimlar uchun JobFinder akkauntiga kiring.'
+          : 'Вход в аккаунт JobFinder для откликов и сделок внутри платформы.';
+    } else if (route === '/deals') {
+      title = lang === 'uz' ? 'Bitimlar va arizalar — JobFinder' : 'Сделки и отклики — JobFinder';
+      description =
+        lang === 'uz'
+          ? 'Muddatlarni kelishish va platforma ichidagi yozishma.'
+          : 'Согласование сроков и переписка по сделкам внутри платформы.';
+    } else if (route === '/admin') {
+      title = 'Admin — JobFinder';
+      description = 'JobFinder Admin Panel';
     } else if (route === '/404') {
       title = t.pages.notFound.metaTitle;
       description = t.pages.notFound.metaDescription;
@@ -92,10 +146,16 @@ export const SeoHead: React.FC<{ route: AppRoute }> = ({ route }) => {
     upsertMeta('meta[property="og:locale"]', 'property', 'og:locale', lang === 'uz' ? 'uz_UZ' : 'ru_RU');
     upsertMeta('meta[property="og:image"]', 'property', 'og:image', fullOgImage);
 
+    // Clear JobPosting LD when leaving /jobs/:slug
+    if (!pathname?.startsWith('/jobs/')) {
+      setJobPostingJsonLd(null);
+    }
+
     // Canonical and hreflang ONLY when SITE_URL is configured
     removeDynamicLink('link[data-jf-seo="true"]');
-    if (baseSiteUrl && !is404) {
-      const pathPart = route === '/' ? '' : route;
+    if (baseSiteUrl && !is404 && !isPrivateRoute) {
+      const targetPath = pathname || (route === '/' ? '' : route);
+      const pathPart = targetPath === '/' ? '' : targetPath;
       const canonical = `${baseSiteUrl}${pathPart}`;
       upsertLink('canonical', canonical);
       upsertLink('alternate', canonical, 'ru');
@@ -133,7 +193,7 @@ export const SeoHead: React.FC<{ route: AppRoute }> = ({ route }) => {
       '@context': 'https://schema.org',
       '@graph': [org, website],
     });
-  }, [route, lang, t]);
+  }, [route, pathname, lang, t]);
 
   return null;
 };

@@ -6,6 +6,7 @@ export const uz: TranslationDict = {
   nav: {
     roadmap: 'Qanday ishlaydi', // needs_review
     board: 'So‘rovlar doskasi', // needs_review
+    jobs: 'Vakansiyalar',
     scanner: 'Taklifni tekshir', // needs_review
     safety: 'Xavfsizlik', // needs_review
     roles: 'Kimlar uchun', // needs_review
@@ -570,6 +571,10 @@ export const uz: TranslationDict = {
         {
           heading: 'Tahlil va trekerlar', // needs_review
           body: 'Reklama piksellari va uchinchi tomon kuzatuv skriptlari ulanmagan.', // needs_review
+        },
+        {
+          heading: 'Bitimlar bo‘yicha yozishma (yurist uchun)', // needs_review
+          body: 'Yozishma platformada saqlanadi, shikoyat bo‘lganda moderatorlar uni ko‘rishi mumkin va bu amal jurnalga yoziladi. Saqlash muddati ommaviy ishga tushirishdan oldin yurist tomonidan tekshirilishi kerak.', // needs_review
         },
       ],
     },

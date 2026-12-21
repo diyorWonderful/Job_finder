@@ -26,6 +26,7 @@
     "@react-three/fiber": "^8.17.10",
     "@shadergradient/react": "2.4.20",
     "@sparkjsdev/spark": "^2.2.0",
+    "@supabase/supabase-js": "^2.120.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/canvas-confetti": "^1.6.4",
     "@types/qrcode-generator": "^0.0.16",

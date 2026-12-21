@@ -82,6 +82,7 @@ export const MarqueeFaqFooter: React.FC<MarqueeFaqFooterProps> = ({
   const productLinks = [
     { id: '#roadmap', label: t.nav.roadmap },
     { id: '#board', label: t.nav.board },
+    { id: '/jobs', label: t.nav.jobs },
     { id: '#scanner', label: t.nav.scanner },
     { id: '#faq', label: t.nav.faq },
   ];
@@ -389,7 +390,11 @@ export const MarqueeFaqFooter: React.FC<MarqueeFaqFooterProps> = ({
                       href={item.id}
                       onClick={(e) => {
                         e.preventDefault();
-                        smoothScrollTo(item.id);
+                        if (item.id.startsWith('/')) {
+                          navigate(item.id);
+                        } else {
+                          smoothScrollTo(item.id);
+                        }
                       }}
                       className="jf-footer-link jf-link-underline min-h-[44px] inline-flex items-center text-sm font-semibold text-[var(--text-secondary)] hover:text-[#17BEFF]"
                     >

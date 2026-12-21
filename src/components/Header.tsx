@@ -12,7 +12,7 @@ import { updateHeaderHeightToken, useViewportWatch } from '../utils/viewportWatc
 import { LiquidGlass } from './LiquidGlass';
 import { Magnetic } from './Magnetic';
 
-const NAV_IDS = ['#roadmap', '#board', '#scanner', '#safety', '#roles', '#faq'] as const;
+const NAV_IDS = ['#roadmap', '#board', '/jobs', '#scanner', '#safety', '#roles', '#faq'] as const;
 
 export const Header: React.FC = () => {
   const { lang, setLang, t } = useI18n();
@@ -55,6 +55,7 @@ export const Header: React.FC = () => {
     () => [
       { id: '#roadmap', label: t.nav.roadmap },
       { id: '#board', label: t.nav.board },
+      { id: '/jobs', label: t.nav.jobs },
       { id: '#scanner', label: t.nav.scanner },
       { id: '#safety', label: t.nav.safety },
       { id: '#roles', label: t.nav.roles },
@@ -181,9 +182,9 @@ export const Header: React.FC = () => {
   // Track active section pill with IntersectionObserver
   useEffect(() => {
     if (route !== '/' || typeof IntersectionObserver === 'undefined') return;
-    const els = NAV_IDS.map((hash) => document.querySelector(hash)).filter(
-      (el): el is HTMLElement => el !== null
-    );
+    const els = NAV_IDS.filter((id) => id.startsWith('#'))
+      .map((hash) => document.querySelector(hash))
+      .filter((el): el is HTMLElement => el !== null);
     if (els.length === 0) return;
 
     const obs = new IntersectionObserver(
@@ -265,14 +266,18 @@ export const Header: React.FC = () => {
     };
   }, [drawerOpen]);
 
-  const handleNavClick = (hash: string) => {
-    setActiveHash(hash);
+  const handleNavClick = (id: string) => {
     setDrawerOpen(false);
+    if (id.startsWith('/')) {
+      navigate(id);
+      return;
+    }
+    setActiveHash(id);
     if (route === '/') {
-      window.history.replaceState({}, '', `/${hash}`);
-      smoothScrollTo(hash);
+      window.history.replaceState({}, '', `/${id}`);
+      smoothScrollTo(id);
     } else {
-      navigate('/', hash);
+      navigate('/', id);
     }
   };
 
@@ -407,7 +412,9 @@ export const Header: React.FC = () => {
                   {navItems
                     .filter((item) => visibleNavSet.has(item.id))
                     .map((item) => {
-                      const isActive = route === '/' && activeHash === item.id;
+                      const isActive = item.id.startsWith('/')
+                        ? route === item.id
+                        : route === '/' && activeHash === item.id;
                       return (
                         <a
                           key={item.id}
@@ -634,7 +641,9 @@ export const Header: React.FC = () => {
 
             <nav aria-label={t.nav.menuOpen} className="flex flex-col gap-1.5">
               {(overflowNavItems.length > 0 ? overflowNavItems : navItems).map((item) => {
-                const isActive = route === '/' && activeHash === item.id;
+                const isActive = item.id.startsWith('/')
+                  ? route === item.id
+                  : route === '/' && activeHash === item.id;
                 return (
                   <a
                     key={item.id}

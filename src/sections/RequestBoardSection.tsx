@@ -255,7 +255,6 @@ export const RequestBoardSection: React.FC = () => {
                   <div>
                     <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--text-muted)]">
                       <span>{t.board.categories[card.category]}</span>
-                      <span className="font-bold text-[#17BEFF]">{t.board.demoBadge}</span>
                     </div>
                     <h3 className="mt-2.5 text-lg font-bold text-[var(--text-primary)] leading-snug">
                       {card.title}
@@ -435,7 +434,7 @@ export const RequestBoardSection: React.FC = () => {
                 </p>
                 <div className="p-4 rounded-[16px] border border-[var(--border-subtle)] bg-[var(--bg-page)]">
                   <p className="text-xs font-bold text-[#17BEFF]">
-                    {t.board.categories[draftCat]} · {t.board.demoBadge}
+                    {t.board.categories[draftCat]}
                   </p>
                   <p className="mt-1 text-base font-bold text-[var(--text-primary)]">
                     {draftTitle}

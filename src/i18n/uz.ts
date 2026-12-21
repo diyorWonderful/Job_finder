@@ -97,7 +97,7 @@ export const uz: TranslationDict = {
   board: {
     title: 'So‘rovlar doskasi', // needs_review
     subtitle: 'Interaktiv demo. Qidiruvni sinab ko‘ring («dizayn» so‘zi ruscha ham topadi) yoki o‘z so‘rovingizni yarating.', // needs_review
-    demoBadge: 'Demo', // needs_review
+    demoBadge: 'Namuna', // needs_review
     searchPlaceholder: 'Vazifalar bo‘yicha qidiruv (masalan: dizayn, tarjima, python)...', // needs_review
     createButton: '+ So‘rov', // needs_review
     emptyText: 'Bu so‘rov bo‘yicha demo-kartochkalar topilmadi. Filtrni tozalab ko‘ring.', // needs_review
@@ -184,7 +184,7 @@ export const uz: TranslationDict = {
       publishBtn: 'Doskaga joylash', // needs_review
       closeBtn: 'Yopish', // needs_review
       blockedTitle: 'So‘rov joylanmadi — oldindan tekshiruv to‘xtatdi', // needs_review
-      safePass: 'Qoidalarga zid belgilar topilmadi. Kartochka «Demo» belgisi bilan chiqadi.', // needs_review
+      safePass: 'Qoidalarga zid belgilar topilmadi. Kartochka «Namuna» belgisi bilan chiqadi.', // needs_review
       validationRequired: 'Sarlavha (kamida 5 belgi) va tavsif (kamida 12 belgi) kiriting.', // needs_review
     },
   },

@@ -54,7 +54,13 @@ for (const { file, text } of allSrc) {
 }
 
 // 4. Secret scan in src/ and dist/
-const secretPatterns = [/\bAIza[0-9A-Za-z_-]{10,}/, /\bGEMINI_API_KEY\b/, /\bprocess\.env\b/];
+const secretPatterns = [
+  /\bAIza[0-9A-Za-z_-]{10,}/,
+  /\bGEMINI_API_KEY\b/,
+  /\bprocess\.env\b/,
+  /VITE_SUPABASE_SERVICE_ROLE/i,
+  /SUPABASE_SERVICE_ROLE_KEY/i,
+];
 for (const { file, text } of allSrc) {
   for (const re of secretPatterns) {
     if (re.test(text)) {
@@ -67,8 +73,15 @@ if (fs.existsSync(distDir)) {
   const distFiles = walk(distDir, ['.js', '.html', '.css']);
   for (const f of distFiles) {
     const text = fs.readFileSync(f, 'utf8');
-    if (/\bAIza[0-9A-Za-z_-]{10,}/.test(text) || /\bGEMINI_API_KEY\b/.test(text)) {
+    if (
+      /\bAIza[0-9A-Za-z_-]{10,}/.test(text) ||
+      /\bGEMINI_API_KEY\b/.test(text) ||
+      /service_role/i.test(text)
+    ) {
       errors.push(`Secret pattern found in dist file ${path.relative(root, f)}`);
+    }
+    if (/>DEMO</i.test(text) || /demoBadge:\s*[`'"]Demo[`'"]/i.test(text)) {
+      errors.push(`User-facing DEMO badge found in dist file ${path.relative(root, f)}`);
     }
   }
 }

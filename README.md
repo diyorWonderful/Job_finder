@@ -30,6 +30,32 @@ npm run dev   # dev-сервер на http://localhost:3000
 | `SITE_URL` | `''` *(пусто)* | Указать продакшен-домен (`https://...`) перед публикацией |
 | `LEGAL_REVIEWED` | `false` | Поставить `true` **только после** юридической проверки документов; до этого показывается пометка шаблона |
 | `INDEXING_ENABLED` | `false` | Поставить `true` при публичном запуске для открытия `robots.txt` и `sitemap.xml` |
+| `TEEN_STAGE_ENABLED` | `false` | Поставить `true` при открытии подростковой ступени L1+ (по умолчанию только 18+) |
+
+## Подключение Supabase (переменные окружения)
+
+Скопируйте `.env.example` в `.env.local` (не коммитьте `.env.local`) и заполните:
+- `VITE_SUPABASE_URL` — URL проекта Supabase
+- `VITE_SUPABASE_ANON_KEY` — **только публичный anon-ключ** (`service_role` в клиенте запрещён)
+
+Если переменные не заданы, главная страница работает штатно, а `/jobs`, `/login`, `/deals`, `/admin` показывают спокойное сообщение «Раздел временно недоступен» без падений.
+
+### Чек-лист владельца в Supabase
+1. Выполнить `supabase/schema.sql` вручную (таблицы, RLS, RPC: `create_deal`, `propose_deadline`, `confirm_deadline`, `set_deal_status`, `admin_read_deal_messages`).
+2. Создать Storage bucket `company-logos` с политиками `INSERT`, `SELECT`, `UPDATE`.
+3. Включить **TOTP MFA** в Auth → Multi-Factor Authentication (требуется для `admin` и `superadmin`).
+4. Включить **Realtime** (`postgres_changes`) для таблицы `public.deal_messages`.
+5. Проверить настройку Magic Link / Email OTP в Auth (и allowlist redirect URL).
+6. Назначить первого `superadmin` в таблице `public.profiles`.
+7. Согласовать с юристом политику и срок хранения переписок по сделкам (`/privacy`).
+
+## Новые маршруты
+
+- `/jobs` — список опубликованных вакансий (ленивый чанк, 0 WebGL)
+- `/jobs/:slug` — карточка вакансии, отклик, жалоба, `JobPosting` JSON-LD (при `INDEXING_ENABLED = true` и `!is_demo`)
+- `/login` — вход через Supabase Auth (email+пароль / magic link)
+- `/deals` и `/deals/:id` — сделки, согласование дедлайна, переписка (Realtime + опрос раз в 10 с), жалобы
+- `/admin/*` — админ-панель (`editor+`, MFA для `admin`/`superadmin`, автовыход через 30 мин бездействия, 0 WebGL)
 
 ## Деплой на Railway и статический хостинг
 

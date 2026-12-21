@@ -219,8 +219,8 @@ const MESSAGES: Record<string, { ru: string; uz: string }> = {
     uz: 'Urinishlar juda ko‘p. Biroz kuting va qayta urinib ko‘ring.',
   },
   SUPABASE_NOT_CONFIGURED: {
-    ru: 'Раздел временно недоступен: подключение к базе данных ещё не настроено.',
-    uz: 'Bo‘lim vaqtincha mavjud emas: ma’lumotlar bazasiga ulanish hali sozlanmagan.',
+    ru: 'Функция скоро заработает. Пока можно воспользоваться ботом и сканером на главной.',
+    uz: 'Funksiya tez orada ishga tushadi. Hozircha bot va bosh sahifadagi skanerdan foydalanishingiz mumkin.', // needs_review
   },
   UNKNOWN: {
     ru: 'Не удалось выполнить операцию. Попробуй ещё раз.',

@@ -30,6 +30,7 @@ export type ParsedRoute =
   | { kind: 'forgot-password'; pathname: '/forgot-password' }
   | { kind: 'reset-password'; pathname: '/reset-password' }
   | { kind: 'account'; pathname: string; section: AccountSection }
+  | { kind: 'status'; pathname: '/status' }
   | { kind: 'deals'; pathname: '/deals' }
   | { kind: 'deal-detail'; pathname: string; id: string }
   | { kind: 'admin'; pathname: string; section: AdminSection }
@@ -75,6 +76,7 @@ export function parseLocation(pathname: string, search = ''): ParsedRoute {
   if (clean === '/account') return { kind: 'account', pathname: '/account', section: '' };
   if (clean === '/account/employer') return { kind: 'account', pathname: '/account/employer', section: 'employer' };
   if (clean === '/account/security') return { kind: 'account', pathname: '/account/security', section: 'security' };
+  if (clean === '/status') return { kind: 'status', pathname: '/status' };
   if (clean === '/deals') return { kind: 'deals', pathname: '/deals' };
   if (clean.startsWith('/deals/')) {
     const rest = clean.slice('/deals/'.length);
@@ -121,6 +123,8 @@ function toLegacyRoute(parsed: ParsedRoute): AppRoute {
       return '/reset-password';
     case 'account':
       return '/account';
+    case 'status':
+      return '/status';
     case 'deals':
     case 'deal-detail':
       return '/deals';

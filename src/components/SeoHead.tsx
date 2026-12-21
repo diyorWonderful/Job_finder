@@ -81,6 +81,7 @@ export const SeoHead: React.FC<{ route: AppRoute; pathname?: string }> = ({ rout
       route === '/forgot-password' ||
       route === '/reset-password' ||
       route === '/account' ||
+      route === '/status' ||
       route === '/deals' ||
       route === '/admin';
     const isJobs = route === '/jobs';
@@ -115,7 +116,7 @@ export const SeoHead: React.FC<{ route: AppRoute; pathname?: string }> = ({ rout
         lang === 'uz'
           ? 'JobFinder platformasida e’lon qilingan dolzarb vakansiyalar va topshiriqlar.'
           : 'Актуальные опубликованные вакансии и задачи на платформе JobFinder.';
-    } else if (route === '/login' || route === '/register' || route === '/verify-email' || route === '/forgot-password' || route === '/reset-password' || route === '/account') {
+    } else if (route === '/login' || route === '/register' || route === '/verify-email' || route === '/forgot-password' || route === '/reset-password' || route === '/account' || route === '/status') {
       title = 'JobFinder';
       description = 'JobFinder';
     } else if (route === '/deals') {

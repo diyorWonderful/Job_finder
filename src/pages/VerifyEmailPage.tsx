@@ -2,23 +2,22 @@ import React, { useEffect, useState } from 'react';
 import { Mail } from 'lucide-react';
 import { resendVerificationEmail } from '../api/auth';
 import { setDynamicMeta } from '../components/SeoHead';
+import { FeatureSoon } from './shared/FeatureSoon';
 import { useI18n } from '../i18n';
 import { getAuthDict } from '../i18n/auth';
-import { getPlatformDict } from '../i18n/platform';
+import { isBackendReady } from '../lib/backendStatus';
 import {
   RESEND_COOLDOWN_SEC,
   computeRemainingCooldownSec,
   validateEmailFormat,
 } from '../lib/passwordPolicy';
-import { isSupabaseConfigured } from '../lib/supabase';
 import { useRouter } from '../utils/router';
 
 export const VerifyEmailPage: React.FC<{ initialEmail?: string }> = ({ initialEmail = '' }) => {
   const { lang } = useI18n();
   const { navigate } = useRouter();
   const d = getAuthDict(lang);
-  const p = getPlatformDict(lang);
-  const configured = isSupabaseConfigured();
+  const configured = isBackendReady();
 
   const [email, setEmail] = useState(initialEmail);
   const [busy, setBusy] = useState(false);
@@ -91,9 +90,7 @@ export const VerifyEmailPage: React.FC<{ initialEmail?: string }> = ({ initialEm
           <p className="text-xs sm:text-sm text-[var(--text-muted)]">{d.verify.spamHint}</p>
 
           {!configured ? (
-            <p className="p-3.5 rounded-[12px] border border-[var(--border-subtle)] text-sm text-[var(--text-secondary)]">
-              {p.common.unavailableDesc}
-            </p>
+            <FeatureSoon variant="auth" compact />
           ) : (
             <form onSubmit={handleResend} className="pt-2 space-y-3.5">
               <label className="block">

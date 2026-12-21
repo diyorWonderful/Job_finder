@@ -7,7 +7,8 @@ import { useI18n } from '../i18n';
 import { getPlatformDict } from '../i18n/platform';
 import { translateDbError } from '../lib/dbErrors';
 import { formatSalaryRange, formatShortDate } from '../lib/formatters';
-import { isSupabaseConfigured } from '../lib/supabase';
+import { isBackendReady } from '../lib/backendStatus';
+import { FeatureSoon } from './shared/FeatureSoon';
 import {
   EMPTY_VACANCY_FILTERS,
   filterAndSortVacancies,
@@ -24,7 +25,7 @@ export const JobsPage: React.FC = () => {
   const { navigate } = useRouter();
   const p = getPlatformDict(lang);
 
-  const configured = isSupabaseConfigured();
+  const configured = isBackendReady();
   const [rawItems, setRawItems] = useState<VacancyWithCompany[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState<boolean>(configured);
@@ -150,14 +151,9 @@ export const JobsPage: React.FC = () => {
 
         {/* Unconfigured state */}
         {!configured ? (
-          <section className="jf-fade-up mt-10 p-8 rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] max-w-[680px]">
-            <h2 className="text-xl font-extrabold text-[var(--text-primary)]">
-              {p.common.unavailableTitle}
-            </h2>
-            <p className="mt-2 text-sm sm:text-base text-[var(--text-secondary)] leading-relaxed">
-              {p.common.unavailableDesc}
-            </p>
-          </section>
+          <div className="mt-10 max-w-[720px]">
+            <FeatureSoon variant="jobs" />
+          </div>
         ) : (
           <>
             {/* Filters */}

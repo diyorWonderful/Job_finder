@@ -32,22 +32,26 @@ npm run dev   # dev-сервер на http://localhost:3000
 | `INDEXING_ENABLED` | `false` | Поставить `true` при публичном запуске для открытия `robots.txt` и `sitemap.xml` |
 | `TEEN_STAGE_ENABLED` | `false` | Поставить `true` при открытии подростковой ступени L1+ (по умолчанию только 18+) |
 
-## Подключение Supabase (переменные окружения)
+## Подключение данных (переменные окружения)
+
+Подробная пошаговая инструкция находится в [`docs/ENV_SETUP.md`](docs/ENV_SETUP.md).
 
 Скопируйте `.env.example` в `.env.local` (не коммитьте `.env.local`) и заполните:
-- `VITE_SUPABASE_URL` — URL проекта Supabase
-- `VITE_SUPABASE_ANON_KEY` — **только публичный anon-ключ** (`service_role` в клиенте запрещён)
+- `VITE_SUPABASE_URL` — URL отдельного проекта для сайта
+- `VITE_SUPABASE_ANON_KEY` — **только публичный anon/publishable-ключ** (приватный ключ сервера в клиенте запрещён; это автоматически проверяет `scripts/check_env.mjs` перед сборкой)
 
-Если переменные не заданы, главная страница работает штатно, а `/jobs`, `/login`, `/deals`, `/admin` показывают спокойное сообщение «Раздел временно недоступен» без падений.
+> **Важно:** Vite вшивает `VITE_*` **на этапе сборки**. После добавления переменных в Railway нужен повторный деплой (Redeploy).
 
-### Чек-лист владельца в Supabase
-1. Выполнить `supabase/schema.sql` вручную (таблицы, RLS, RPC: `create_deal`, `propose_deadline`, `confirm_deadline`, `set_deal_status`, `admin_read_deal_messages`).
-2. Создать Storage bucket `company-logos` с политиками `INSERT`, `SELECT`, `UPDATE`.
-3. Включить **TOTP MFA** в Auth → Multi-Factor Authentication (требуется для `admin` и `superadmin`).
-4. Включить **Realtime** (`postgres_changes`) для таблицы `public.deal_messages`.
-5. Проверить настройку Magic Link / Email OTP в Auth (и allowlist redirect URL).
-6. Назначить первого `superadmin` в таблице `public.profiles`.
-7. Согласовать с юристом политику и срок хранения переписок по сделкам (`/privacy`).
+Если переменные не заданы, главная страница работает штатно, а `/jobs`, `/login`, `/register`, `/deals`, `/account` показывают дружелюбный экран ожидания без технических терминов. Проверить подключение после деплоя можно на служебной странице `/status` (`noindex`, не в меню).
+
+### Чек-лист владельца
+1. Создать **отдельный** проект Supabase (не тот, где работает бот).
+2. Выполнить по порядку: `supabase/site/schema.sql`, `functions.sql`, `policies.sql`, `auth.sql`.
+3. Добавить схему `site` в **Exposed schemas** в настройках API.
+4. Включить **Confirm email** и **TOTP MFA**, задать Site URL и Redirect URLs (`/login`, `/reset-password`).
+5. Задать `VITE_SUPABASE_URL` и `VITE_SUPABASE_ANON_KEY` в Railway и сделать Redeploy.
+6. Назначить первого `superadmin` командой `select site.bootstrap_superadmin('owner@example.com');` из SQL Editor.
+7. Прогнать SQL-тесты (`supabase/site/tests/rls_security_tests.sql`, `auth_tests.sql`) и согласовать с юристом тексты из `docs/OPEN_QUESTIONS.md`.
 
 ## Новые маршруты
 

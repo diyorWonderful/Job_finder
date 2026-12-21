@@ -7,7 +7,8 @@ import {
   type MfaStatus,
   type TotpFactorSummary,
 } from '../api/auth';
-import { getSupabaseClient, isSupabaseConfigured } from './supabase';
+import { isBackendReady } from './backendStatus';
+import { getSupabaseClient } from './supabase';
 import type { Profile } from '../types/db';
 
 export interface AuthSessionState {
@@ -21,8 +22,8 @@ export interface AuthSessionState {
 }
 
 let state: AuthSessionState = {
-  configured: isSupabaseConfigured(),
-  loading: isSupabaseConfigured(),
+  configured: isBackendReady(),
+  loading: isBackendReady(),
   user: null,
   profile: null,
   mfa: null,
@@ -45,7 +46,7 @@ function emitHeaderHint() {
 }
 
 export async function refreshAuthSession(): Promise<void> {
-  if (!isSupabaseConfigured()) {
+  if (!isBackendReady()) {
     state = {
       configured: false,
       loading: false,
@@ -121,7 +122,7 @@ function ensureInitialized() {
   if (initialized) return;
   initialized = true;
 
-  if (!isSupabaseConfigured()) {
+  if (!isBackendReady()) {
     state = { ...state, configured: false, loading: false };
     return;
   }

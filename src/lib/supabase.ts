@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { isBackendReady } from './backendStatus';
 
 export type SiteSupabaseClient = SupabaseClient<any, 'site', 'site'>;
 
@@ -11,8 +12,7 @@ function readEnvConfig(): { url: string; anonKey: string } {
 }
 
 export function isSupabaseConfigured(): boolean {
-  const { url, anonKey } = readEnvConfig();
-  return Boolean(url && anonKey);
+  return isBackendReady();
 }
 
 /**
@@ -21,6 +21,7 @@ export function isSupabaseConfigured(): boolean {
  */
 export function getSupabaseClient(): SiteSupabaseClient | null {
   if (cachedClient) return cachedClient;
+  if (!isBackendReady()) return null;
   const { url, anonKey } = readEnvConfig();
   if (!url || !anonKey) return null;
 

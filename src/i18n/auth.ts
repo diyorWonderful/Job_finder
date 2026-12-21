@@ -402,7 +402,7 @@ const RU_AUTH: AuthDict = {
       'На чужом компьютере завершай все сессии в разделе «Профиль».',
     ],
     lostDeviceNote:
-      'Если устройство с 2FA утеряно, сброс выполняет superadmin через панель Supabase (самостоятельного обхода нет).',
+      'Если устройство с 2FA утеряно, сброс выполняет superadmin через панель управления платформы (самостоятельного обхода нет).',
   },
   guards: {
     bannedTitle: 'Доступ ограничен',
@@ -623,7 +623,7 @@ const UZ_AUTH: AuthDict = {
       'Begona kompyuterdan keyin «Profil» bo‘limida barcha sessiyalarni tugating.', // needs_review
     ],
     lostDeviceNote:
-      'Agar 2FA qurilmasi yo‘qolsa, uni superadmin Supabase paneli orqali qayta tiklaydi.', // needs_review
+      'Agar 2FA qurilmasi yo‘qolsa, uni superadmin platforma boshqaruv paneli orqali qayta tiklaydi.', // needs_review
   },
   guards: {
     bannedTitle: 'Kirish cheklangan', // needs_review

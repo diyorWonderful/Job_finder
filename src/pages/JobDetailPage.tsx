@@ -10,7 +10,8 @@ import { useI18n } from '../i18n';
 import { getPlatformDict } from '../i18n/platform';
 import { translateDbError } from '../lib/dbErrors';
 import { formatSalaryRange, formatShortDate } from '../lib/formatters';
-import { isSupabaseConfigured } from '../lib/supabase';
+import { isBackendReady } from '../lib/backendStatus';
+import { FeatureSoon } from './shared/FeatureSoon';
 import { getLocalizedVacancyText } from '../lib/vacancyFilters';
 import type { Application, VacancyWithCompany } from '../types/db';
 import { useRouter } from '../utils/router';
@@ -20,7 +21,7 @@ export const JobDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
   const { navigate } = useRouter();
   const p = getPlatformDict(lang);
 
-  const configured = isSupabaseConfigured();
+  const configured = isBackendReady();
   const [vacancy, setVacancy] = useState<VacancyWithCompany | null>(null);
   const [loading, setLoading] = useState(configured);
   const [error, setError] = useState('');
@@ -186,12 +187,9 @@ export const JobDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
         </button>
 
         {!configured ? (
-          <section className="jf-fade-up mt-6 p-8 rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-            <h1 className="text-xl font-extrabold text-[var(--text-primary)]">
-              {p.common.unavailableTitle}
-            </h1>
-            <p className="mt-2 text-sm text-[var(--text-secondary)]">{p.common.unavailableDesc}</p>
-          </section>
+          <div className="mt-6 max-w-[720px]">
+            <FeatureSoon variant="jobs" />
+          </div>
         ) : loading ? (
           <div className="mt-6 space-y-4">
             <div className="jf-skeleton h-12 w-3/4 rounded-[12px]" />

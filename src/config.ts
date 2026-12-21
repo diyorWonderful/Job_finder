@@ -54,6 +54,7 @@ export type AppRoute =
   | '/account'
   | '/deals'
   | '/admin'
+  | '/status'
   | '/404';
 export type Lang = 'ru' | 'uz';
 export type Theme = 'dark' | 'light';

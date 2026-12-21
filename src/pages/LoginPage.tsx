@@ -7,9 +7,9 @@ import {
   signOut,
 } from '../api/auth';
 import { setDynamicMeta } from '../components/SeoHead';
+import { FeatureSoon } from './shared/FeatureSoon';
 import { useI18n } from '../i18n';
 import { CURRENT_TERMS_VERSION, getAuthDict } from '../i18n/auth';
-import { getPlatformDict } from '../i18n/platform';
 import { refreshAuthSession, useAuthSession } from '../lib/authStore';
 import { translateDbError } from '../lib/dbErrors';
 import {
@@ -26,7 +26,6 @@ export const LoginPage: React.FC<{ nextPath?: string }> = ({ nextPath = '/accoun
   const { lang } = useI18n();
   const { navigate, search } = useRouter();
   const d = getAuthDict(lang);
-  const p = getPlatformDict(lang);
   const { configured, loading, user, profile, refresh } = useAuthSession();
 
   const safeNext = sanitizeNextPath(nextPath, '/account');
@@ -199,11 +198,8 @@ export const LoginPage: React.FC<{ nextPath?: string }> = ({ nextPath = '/accoun
         </p>
 
         {!configured ? (
-          <div className="jf-fade-up mt-6 p-6 rounded-[20px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-            <h2 className="text-lg font-bold text-[var(--text-primary)]">
-              {p.common.unavailableTitle}
-            </h2>
-            <p className="mt-2 text-sm text-[var(--text-secondary)]">{p.common.unavailableDesc}</p>
+          <div className="mt-6">
+            <FeatureSoon variant="auth" compact />
           </div>
         ) : loading ? (
           <div className="mt-6 jf-skeleton h-64 rounded-[24px]" />

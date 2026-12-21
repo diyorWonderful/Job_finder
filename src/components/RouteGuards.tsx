@@ -1,9 +1,9 @@
 import React, { useEffect } from 'react';
 import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { signOut } from '../api/auth';
+import { FeatureSoon } from '../pages/shared/FeatureSoon';
 import { useI18n } from '../i18n';
 import { getAuthDict } from '../i18n/auth';
-import { getPlatformDict } from '../i18n/platform';
 import { useAuthSession } from '../lib/authStore';
 import { canAccessAdmin, hasMinRole, requiresAdminMfa } from '../lib/roles';
 import type { UserRole } from '../types/db';
@@ -25,7 +25,6 @@ export const RequireAuth: React.FC<{
   const { lang } = useI18n();
   const { navigate, pathname, search } = useRouter();
   const d = getAuthDict(lang);
-  const p = getPlatformDict(lang);
   const { configured, loading, user, profile } = useAuthSession();
 
   const currentUrl = `${pathname}${search}`;
@@ -42,20 +41,22 @@ export const RequireAuth: React.FC<{
   }, [configured, loading, user, profile, allowPendingTerms, navigate, currentUrl]);
 
   if (!configured) {
+    const soonVariant = pathname.startsWith('/admin')
+      ? 'admin'
+      : pathname.startsWith('/deals')
+        ? 'deals'
+        : 'auth';
     return (
       <div className="min-h-screen pt-28 pb-20 px-4 sm:px-8">
-        <div className="mx-auto max-w-[520px] p-8 rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] space-y-3">
-          <h1 className="text-2xl font-extrabold text-[var(--text-primary)]">
-            {p.common.unavailableTitle}
-          </h1>
-          <p className="text-sm text-[var(--text-secondary)]">{p.common.unavailableDesc}</p>
+        <div className="mx-auto max-w-[680px]">
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="min-h-[44px] px-5 rounded-full bg-[#17BEFF] text-[#020F4A] text-sm font-extrabold"
+            className="min-h-[44px] mb-4 inline-flex items-center text-sm font-bold text-[#17BEFF] hover:underline"
           >
             {d.guards.backHomeBtn}
           </button>
+          <FeatureSoon variant={soonVariant} />
         </div>
       </div>
     );

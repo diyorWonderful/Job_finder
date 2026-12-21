@@ -3,9 +3,9 @@ import { CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { updateUserPassword } from '../api/auth';
 import { PasswordStrengthMeter } from '../components/PasswordStrengthMeter';
 import { setDynamicMeta } from '../components/SeoHead';
+import { FeatureSoon } from './shared/FeatureSoon';
 import { useI18n } from '../i18n';
 import { getAuthDict } from '../i18n/auth';
-import { getPlatformDict } from '../i18n/platform';
 import { clearRecoveryFlag, useAuthSession } from '../lib/authStore';
 import { translateDbError } from '../lib/dbErrors';
 import { evaluatePasswordStrength } from '../lib/passwordPolicy';
@@ -16,7 +16,6 @@ export const ResetPasswordPage: React.FC = () => {
   const { lang } = useI18n();
   const { navigate } = useRouter();
   const d = getAuthDict(lang);
-  const p = getPlatformDict(lang);
   const { configured, loading, user, recoveryActive } = useAuthSession();
 
   const [password, setPassword] = useState('');
@@ -73,11 +72,8 @@ export const ResetPasswordPage: React.FC = () => {
         </p>
 
         {!configured ? (
-          <div className="jf-fade-up mt-6 p-6 rounded-[20px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-            <h2 className="text-lg font-bold text-[var(--text-primary)]">
-              {p.common.unavailableTitle}
-            </h2>
-            <p className="mt-2 text-sm text-[var(--text-secondary)]">{p.common.unavailableDesc}</p>
+          <div className="mt-6">
+            <FeatureSoon variant="auth" compact />
           </div>
         ) : loading ? (
           <div className="mt-6 jf-skeleton h-48 rounded-[24px]" />

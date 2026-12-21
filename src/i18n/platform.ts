@@ -9,9 +9,9 @@ import type {
 
 const ruPlatform = {
   common: {
-    unavailableTitle: 'Раздел временно недоступен',
+    unavailableTitle: 'Раздел скоро откроется',
     unavailableDesc:
-      'Подключение к базе данных ещё не настроено. Главная страница и Offer Scanner работают как обычно.',
+      'Мы готовим запуск этого раздела. Пока можно открыть бота, проверить предложение в сканере или посмотреть, как всё работает.',
     backHome: '← На главную',
     loading: 'Загрузка…',
     retry: 'Повторить',
@@ -25,6 +25,27 @@ const ruPlatform = {
     dealsLink: 'Мои сделки',
     adminLink: 'Админ-панель',
     logout: 'Выйти',
+  },
+  featureSoon: {
+    openBot: 'Открыть бота',
+    openScanner: 'Проверить предложение',
+    howItWorks: 'Как это работает',
+    auth: {
+      title: 'Вход и личный кабинет скоро появятся',
+      body: 'Пока можно: открыть бота, проверить предложение в сканере, посмотреть, как всё работает.',
+    },
+    deals: {
+      title: 'Сделки появятся после запуска входа',
+      body: 'Пока можно: открыть бота, проверить предложение в сканере, посмотреть, как всё работает.',
+    },
+    jobs: {
+      title: 'Вакансии скоро появятся',
+      body: 'Мы проверяем каждое предложение перед публикацией. Пока можно открыть бота, проверить предложение в сканере или посмотреть, как всё работает.',
+    },
+    admin: {
+      title: 'Панель управления скоро откроется',
+      body: 'Мы завершаем подготовку раздела. Пока главная страница, сканер и бот работают как обычно.',
+    },
   },
   workFormats: {
     remote: 'Удалённо',
@@ -179,9 +200,9 @@ export type PlatformDict = typeof ruPlatform;
 
 const uzPlatform: PlatformDict = {
   common: {
-    unavailableTitle: 'Bo‘lim vaqtincha mavjud emas',
+    unavailableTitle: 'Bo‘lim tez orada ochiladi', // needs_review
     unavailableDesc:
-      'Ma’lumotlar bazasiga ulanish hali sozlanmagan. Bosh sahifa va Offer Scanner odatdagidek ishlaydi.',
+      'Ushbu bo‘lim ishga tushirishga tayyorlanmoqda. Hozircha botni ochish, taklifni skanerda tekshirish yoki qanday ishlashini ko‘rish mumkin.', // needs_review
     backHome: '← Bosh sahifaga',
     loading: 'Yuklanmoqda…',
     retry: 'Qayta urinish',
@@ -195,6 +216,27 @@ const uzPlatform: PlatformDict = {
     dealsLink: 'Bitimlarim',
     adminLink: 'Admin panel',
     logout: 'Chiqish',
+  },
+  featureSoon: {
+    openBot: 'Botni ochish', // needs_review
+    openScanner: 'Taklifni tekshirish', // needs_review
+    howItWorks: 'Qanday ishlaydi', // needs_review
+    auth: {
+      title: 'Kirish va shaxsiy kabinet tez orada ochiladi', // needs_review
+      body: 'Hozircha botni ochish, taklifni skanerda tekshirish va hammasi qanday ishlashini ko‘rish mumkin.', // needs_review
+    },
+    deals: {
+      title: 'Bitimlar kirish ishga tushgach paydo bo‘ladi', // needs_review
+      body: 'Hozircha botni ochish, taklifni skanerda tekshirish va hammasi qanday ishlashini ko‘rish mumkin.', // needs_review
+    },
+    jobs: {
+      title: 'Vakansiyalar tez orada paydo bo‘ladi', // needs_review
+      body: 'Har bir taklifni e’lon qilishdan oldin tekshiramiz. Hozircha botni ochish, taklifni skanerda tekshirish yoki qanday ishlashini ko‘rish mumkin.', // needs_review
+    },
+    admin: {
+      title: 'Boshqaruv paneli tez orada ochiladi', // needs_review
+      body: 'Bo‘limni tayyorlashni yakunlayapmiz. Hozircha bosh sahifa, skaner va bot odatdagidek ishlaydi.', // needs_review
+    },
   },
   workFormats: {
     remote: 'Masofadan',

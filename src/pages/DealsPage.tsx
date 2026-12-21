@@ -8,7 +8,8 @@ import { useI18n } from '../i18n';
 import { getPlatformDict } from '../i18n/platform';
 import { translateDbError } from '../lib/dbErrors';
 import { formatDeadlineWithTz, formatShortDate } from '../lib/formatters';
-import { isSupabaseConfigured } from '../lib/supabase';
+import { isBackendReady } from '../lib/backendStatus';
+import { FeatureSoon } from './shared/FeatureSoon';
 import type { ApplicationWithDetails, DealWithDetails } from '../types/db';
 import { useRouter } from '../utils/router';
 
@@ -17,7 +18,7 @@ const DealsPageInner: React.FC = () => {
   const { navigate } = useRouter();
   const p = getPlatformDict(lang);
 
-  const configured = isSupabaseConfigured();
+  const configured = isBackendReady();
   const [loading, setLoading] = useState(configured);
   const [isSignedIn, setIsSignedIn] = useState(false);
   const [deals, setDeals] = useState<DealWithDetails[]>([]);
@@ -89,12 +90,9 @@ const DealsPageInner: React.FC = () => {
         </p>
 
         {!configured ? (
-          <section className="jf-fade-up mt-8 p-8 rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-            <h2 className="text-xl font-extrabold text-[var(--text-primary)]">
-              {p.common.unavailableTitle}
-            </h2>
-            <p className="mt-2 text-sm text-[var(--text-secondary)]">{p.common.unavailableDesc}</p>
-          </section>
+          <div className="mt-8 max-w-[720px]">
+            <FeatureSoon variant="deals" />
+          </div>
         ) : loading ? (
           <div className="mt-8 space-y-4">
             <div className="jf-skeleton h-28 rounded-[20px]" />

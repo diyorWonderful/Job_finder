@@ -7,6 +7,8 @@ import { useI18n } from '../i18n';
 import { getPlatformDict } from '../i18n/platform';
 import { isBackendReady } from '../lib/backendStatus';
 import { formatSalaryRange, formatShortDate } from '../lib/formatters';
+import { useMotionMode } from '../motion/MotionProvider';
+import { setHoveredJobIndex } from '../visuals/jobs/jobsHoverBridge';
 import {
   EMPTY_VACANCY_FILTERS,
   filterAndSortVacancies,
@@ -20,6 +22,7 @@ import { JobsGhostCards } from './jobs/JobsGhostCards';
 import { JobsSidebar } from './jobs/JobsSidebar';
 import './jobs/jobs.css';
 
+const LazyJobsScene = React.lazy(() => import('../visuals/jobs/JobsScene'));
 const PAGE_SIZE = 12;
 
 function getCompanyMonogram(name?: string | null): string {
@@ -33,6 +36,15 @@ export const JobsPage: React.FC = () => {
   const { lang } = useI18n();
   const { navigate, search } = useRouter();
   const p = getPlatformDict(lang);
+  const { isFull, isSafeMode, hasWebGL, isSoftwareGl } = useMotionMode();
+  const [hydratedAfterPaint, setHydratedAfterPaint] = useState(false);
+
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => setHydratedAfterPaint(true));
+    return () => window.cancelAnimationFrame(id);
+  }, []);
+
+  const canMount3D = hydratedAfterPaint && isFull && !isSafeMode && hasWebGL && !isSoftwareGl;
 
   const configured = isBackendReady();
   const isDevPreview =
@@ -158,6 +170,11 @@ export const JobsPage: React.FC = () => {
 
   return (
     <div className="relative min-h-screen pt-28 pb-20 px-4 sm:px-8">
+      {canMount3D && (
+        <React.Suspense fallback={null}>
+          <LazyJobsScene variant="catalog" />
+        </React.Suspense>
+      )}
       <div className="relative z-[1] mx-auto max-w-[1240px] jf-stagger">
         {/* Header block */}
         <header className="jf-fade-up flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -399,7 +416,7 @@ export const JobsPage: React.FC = () => {
             ) : (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
-                  {visibleItems.map((v) => {
+                  {visibleItems.map((v, idx) => {
                     const loc = getLocalizedVacancyText(v, lang);
                     const salary = formatSalaryRange(
                       v.salary_min,
@@ -413,6 +430,8 @@ export const JobsPage: React.FC = () => {
                     return (
                       <article
                         key={v.id}
+                        onPointerEnter={() => setHoveredJobIndex(idx)}
+                        onPointerLeave={() => setHoveredJobIndex(null)}
                         className="h-full flex flex-col justify-between p-5 sm:p-6 rounded-[20px] jf-jobs-glass jf-jobs-card-hover"
                       >
                         <div>

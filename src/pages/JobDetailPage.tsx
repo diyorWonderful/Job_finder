@@ -11,7 +11,11 @@ import { getPlatformDict } from '../i18n/platform';
 import { translateDbError } from '../lib/dbErrors';
 import { formatSalaryRange, formatShortDate } from '../lib/formatters';
 import { isBackendReady } from '../lib/backendStatus';
+import { useMotionMode } from '../motion/MotionProvider';
 import { FeatureSoon } from './shared/FeatureSoon';
+import './jobs/jobs.css';
+
+const LazyJobsScene = React.lazy(() => import('../visuals/jobs/JobsScene'));
 import { getLocalizedVacancyText } from '../lib/vacancyFilters';
 import type { Application, VacancyWithCompany } from '../types/db';
 import { useRouter } from '../utils/router';
@@ -20,6 +24,15 @@ export const JobDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
   const { lang } = useI18n();
   const { navigate } = useRouter();
   const p = getPlatformDict(lang);
+  const { isFull, isSafeMode, hasWebGL, isSoftwareGl } = useMotionMode();
+  const [hydratedAfterPaint, setHydratedAfterPaint] = useState(false);
+
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => setHydratedAfterPaint(true));
+    return () => window.cancelAnimationFrame(id);
+  }, []);
+
+  const canMount3D = hydratedAfterPaint && isFull && !isSafeMode && hasWebGL && !isSoftwareGl;
 
   const configured = isBackendReady();
   const [vacancy, setVacancy] = useState<VacancyWithCompany | null>(null);
@@ -176,8 +189,13 @@ export const JobDetailPage: React.FC<{ slug: string }> = ({ slug }) => {
     : null;
 
   return (
-    <div className="min-h-screen pt-28 pb-20 px-4 sm:px-8">
-      <div className="mx-auto max-w-[920px] jf-stagger">
+    <div className="relative min-h-screen pt-28 pb-20 px-4 sm:px-8">
+      {canMount3D && (
+        <React.Suspense fallback={null}>
+          <LazyJobsScene variant="detail" />
+        </React.Suspense>
+      )}
+      <div className="relative z-[1] mx-auto max-w-[920px] jf-stagger">
         <button
           type="button"
           onClick={() => navigate('/jobs')}

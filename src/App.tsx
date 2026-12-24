@@ -66,6 +66,7 @@ const AppShell: React.FC = () => {
   } = useMotionMode();
 
   const isHome = parsed.kind === 'home';
+  const isJobsRoute = parsed.kind === 'jobs' || parsed.kind === 'job-detail';
   const isAdmin = parsed.kind === 'admin';
   const [footerNearView, setFooterNearView] = useState(false);
   const [scene3dMounted, setScene3dMounted] = useState(false);
@@ -246,9 +247,9 @@ const AppShell: React.FC = () => {
         {t.nav.skipToContent}
       </a>
 
-      {/* Layer -2: global ShaderGradient / CSS fallback */}
+      {/* Layer -2: global ShaderGradient / CSS fallback (enabled on home and /jobs showcase) */}
       <ErrorBoundary fallback={null}>
-        <BackgroundGradient active={isHome} />
+        <BackgroundGradient active={isHome || isJobsRoute} />
       </ErrorBoundary>
 
       {/* Layer -1: live site-wide R3F 3D background (unmounts cleanly near footer or off-home) */}

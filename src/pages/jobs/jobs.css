@@ -27,12 +27,91 @@
 }
 
 .jf-jobs-card-hover {
+  position: relative;
+  overflow: hidden;
   transition: transform 180ms ease-out, border-color 180ms ease-out, box-shadow 180ms ease-out;
 }
 
 .jf-jobs-card-hover:hover {
-  transform: translate3d(0, -3px, 0);
+  transform: translate3d(0, -4px, 0);
   border-color: rgba(23, 190, 255, 0.58);
+}
+
+/* Spotlight + tilt (<= 4deg) + sheen ONLY when enabled via data-tilt="true" (full + hover:hover) */
+.jf-job-card-tilt[data-tilt='true'] {
+  transform-style: preserve-3d;
+  transition: transform 160ms ease-out, border-color 180ms ease-out, box-shadow 180ms ease-out;
+}
+
+.jf-job-card-tilt[data-tilt='true']:hover {
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translate3d(0, -4px, 0);
+  box-shadow: 0 22px 46px -22px rgba(23, 190, 255, 0.32);
+}
+
+.jf-job-card-tilt[data-tilt='true']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+  background: radial-gradient(
+    280px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(107, 227, 255, 0.2),
+    transparent 65%
+  );
+}
+
+:root[data-theme='light'] .jf-job-card-tilt[data-tilt='true']::before {
+  background: radial-gradient(
+    260px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(10, 99, 255, 0.12),
+    transparent 65%
+  );
+}
+
+.jf-job-card-tilt[data-tilt='true']:hover::before {
+  opacity: 1;
+}
+
+/* Stagger reveal via IntersectionObserver (capped to 12 animated at once) */
+.jf-job-reveal {
+  opacity: 0;
+  transform: translate3d(0, 16px, 0);
+  transition: opacity 320ms ease-out, transform 320ms ease-out;
+}
+
+.jf-job-reveal[data-revealed='true'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jf-job-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .jf-job-card-tilt[data-tilt='true']:hover {
+    transform: none;
+  }
+  .jf-job-card-tilt[data-tilt='true']::before {
+    display: none;
+  }
+}
+
+:root[data-motion='reduced'] .jf-job-reveal {
+  opacity: 1;
+  transform: none;
+  transition: none;
+}
+
+:root[data-motion='reduced'] .jf-job-card-tilt[data-tilt='true']:hover {
+  transform: none;
+}
+
+:root[data-motion='reduced'] .jf-job-card-tilt[data-tilt='true']::before {
+  display: none;
 }
 
 /* Pure GPU-only shimmer bar (transform only) */

@@ -1,51 +1,50 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BadgeCheck, Calendar, MapPin, Search, X } from 'lucide-react';
+import { LayoutGroup } from 'motion/react';
+import { Heart, Search, X } from 'lucide-react';
 import { getCurrentUserWithProfile } from '../api/auth';
 import { fetchPublicVacancies } from '../api/vacancies';
 import { TEEN_STAGE_ENABLED } from '../config/site';
 import { useI18n } from '../i18n';
 import { getPlatformDict } from '../i18n/platform';
 import { isBackendReady } from '../lib/backendStatus';
-import { formatSalaryRange, formatShortDate } from '../lib/formatters';
-import { useMotionMode } from '../motion/MotionProvider';
-import { setHoveredJobIndex } from '../visuals/jobs/jobsHoverBridge';
 import {
   EMPTY_VACANCY_FILTERS,
   filterAndSortVacancies,
-  getLocalizedVacancyText,
+  parseVacancyFiltersFromSearch,
+  serializeVacancyFiltersToSearch,
   type VacancyFilterState,
+  type VacancySortMode,
 } from '../lib/vacancyFilters';
+import { useMotionMode } from '../motion/MotionProvider';
 import type { EmploymentType, VacancyWithCompany, WorkFormat } from '../types/db';
 import { useRouter } from '../utils/router';
+import { CountUpNumber } from './jobs/CountUpNumber';
+import { JobCard } from './jobs/JobCard';
 import { JobsEmptyShowcase } from './jobs/JobsEmptyShowcase';
 import { JobsGhostCards } from './jobs/JobsGhostCards';
 import { JobsSidebar } from './jobs/JobsSidebar';
+import { useSavedVacancies } from './jobs/savedVacancies';
 import './jobs/jobs.css';
 
 const LazyJobsScene = React.lazy(() => import('../visuals/jobs/JobsScene'));
 const PAGE_SIZE = 12;
-
-function getCompanyMonogram(name?: string | null): string {
-  const clean = (name || 'JF').trim();
-  const parts = clean.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  return clean.slice(0, 2).toUpperCase();
-}
+const PREVIEW_PAGE_SIZE = 9;
+const RETURN_STATE_KEY = 'jf_jobs_return_state';
 
 export const JobsPage: React.FC = () => {
   const { lang } = useI18n();
   const { navigate, search } = useRouter();
   const p = getPlatformDict(lang);
   const { isFull, isSafeMode, hasWebGL, isSoftwareGl } = useMotionMode();
-  const [hydratedAfterPaint, setHydratedAfterPaint] = useState(false);
+  const { savedIds, savedCount, isSaved, toggleSaved } = useSavedVacancies();
 
+  const [hydratedAfterPaint, setHydratedAfterPaint] = useState(false);
   useEffect(() => {
     const id = window.requestAnimationFrame(() => setHydratedAfterPaint(true));
     return () => window.cancelAnimationFrame(id);
   }, []);
 
   const canMount3D = hydratedAfterPaint && isFull && !isSafeMode && hasWebGL && !isSoftwareGl;
-
   const configured = isBackendReady();
   const isDevPreview =
     Boolean(import.meta.env.DEV) &&
@@ -53,12 +52,25 @@ export const JobsPage: React.FC = () => {
 
   const [rawItems, setRawItems] = useState<VacancyWithCompany[]>([]);
   const [total, setTotal] = useState<number | null>(null);
+  const [previewLimit, setPreviewLimit] = useState<number>(PREVIEW_PAGE_SIZE);
   const [loading, setLoading] = useState<boolean>(configured || isDevPreview);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [isSignedIn, setIsSignedIn] = useState(false);
-  const [filters, setFilters] = useState<VacancyFilterState>(EMPTY_VACANCY_FILTERS);
+  const [filters, setFilters] = useState<VacancyFilterState>(() =>
+    parseVacancyFiltersFromSearch(search)
+  );
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const restoredScrollRef = useRef(false);
+
+  // Sync filters -> URL query string without page reload (preserving preview/debug3d/safe/motion)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const nextSearch = serializeVacancyFiltersToSearch(filters, window.location.search);
+    if (nextSearch !== window.location.search) {
+      window.history.replaceState({}, '', `${window.location.pathname}${nextSearch}`);
+    }
+  }, [filters]);
 
   const loadPage = useCallback(
     async (offset: number, append: boolean) => {
@@ -108,6 +120,25 @@ export const JobsPage: React.FC = () => {
     }
   }, [configured, isDevPreview, loadPage]);
 
+  // Restore saved scroll position when returning from /jobs/:slug
+  useEffect(() => {
+    if (loading || restoredScrollRef.current) return;
+    restoredScrollRef.current = true;
+    try {
+      const raw = window.sessionStorage.getItem(RETURN_STATE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as { scrollY?: number };
+      window.sessionStorage.removeItem(RETURN_STATE_KEY);
+      if (typeof saved.scrollY === 'number' && saved.scrollY > 0) {
+        window.requestAnimationFrame(() => {
+          window.scrollTo({ top: saved.scrollY, behavior: 'auto' });
+        });
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [loading]);
+
   // '/' keyboard shortcut focuses the search input
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -142,9 +173,14 @@ export const JobsPage: React.FC = () => {
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [rawItems]);
 
+  const filteredItems = useMemo(
+    () => filterAndSortVacancies(rawItems, filters, lang, TEEN_STAGE_ENABLED, Date.now(), savedIds),
+    [rawItems, filters, lang, savedIds]
+  );
+
   const visibleItems = useMemo(
-    () => filterAndSortVacancies(rawItems, filters, lang, TEEN_STAGE_ENABLED),
-    [rawItems, filters, lang]
+    () => (isDevPreview ? filteredItems.slice(0, previewLimit) : filteredItems),
+    [filteredItems, isDevPreview, previewLimit]
   );
 
   const hasActiveFilters =
@@ -153,20 +189,33 @@ export const JobsPage: React.FC = () => {
     filters.employmentType !== 'all' ||
     filters.city !== 'all' ||
     filters.category !== 'all' ||
-    Boolean(filters.tag);
+    Boolean(filters.tag) ||
+    Boolean(filters.savedOnly) ||
+    (filters.sort ?? 'newest') !== 'newest';
 
-  const canLoadMore =
-    !isDevPreview &&
-    (total !== null ? rawItems.length < total : rawItems.length >= PAGE_SIZE);
+  const canLoadMore = isDevPreview
+    ? filteredItems.length > previewLimit
+    : total !== null
+      ? rawItems.length < total
+      : rawItems.length >= PAGE_SIZE;
 
-  const showEmptyShowcase =
-    !loading &&
-    !error &&
-    rawItems.length === 0 &&
-    !hasActiveFilters;
+  const showEmptyShowcase = !loading && !error && rawItems.length === 0 && !hasActiveFilters;
+  const realCountToShow = !isDevPreview && total !== null && total > 0 ? total : null;
 
-  const realCountToShow =
-    !isDevPreview && total !== null && total > 0 ? total : null;
+  const handleOpenDetail = (url: string) => {
+    try {
+      window.sessionStorage.setItem(
+        RETURN_STATE_KEY,
+        JSON.stringify({
+          search: window.location.search,
+          scrollY: window.scrollY,
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+    navigate(url);
+  };
 
   return (
     <div className="relative min-h-screen pt-28 pb-20 px-4 sm:px-8">
@@ -188,12 +237,10 @@ export const JobsPage: React.FC = () => {
             </button>
 
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="display-section text-[var(--text-primary)]">
-                {p.jobs.title}
-              </h1>
+              <h1 className="display-section text-[var(--text-primary)]">{p.jobs.title}</h1>
               {realCountToShow !== null && (
                 <span className="px-3 py-1 rounded-full jf-jobs-glass text-xs font-extrabold text-[#17BEFF] tabular-nums">
-                  {p.jobsShowcase.countLabel(realCountToShow)}
+                  <CountUpNumber value={realCountToShow} />
                 </span>
               )}
             </div>
@@ -202,9 +249,7 @@ export const JobsPage: React.FC = () => {
               {p.jobsShowcase.subtitle}
             </p>
             {!TEEN_STAGE_ENABLED && (
-              <p className="text-xs font-semibold text-[var(--text-muted)]">
-                {p.jobs.teenNotice}
-              </p>
+              <p className="text-xs font-semibold text-[var(--text-muted)]">{p.jobs.teenNotice}</p>
             )}
           </div>
 
@@ -241,7 +286,7 @@ export const JobsPage: React.FC = () => {
           </div>
         )}
 
-        {/* Glass search bar + filter row */}
+        {/* Glass search bar + filter & sort row */}
         <section
           aria-label={p.jobs.title}
           className="jf-fade-up mt-7 p-4 sm:p-5 rounded-[22px] jf-jobs-glass space-y-3.5"
@@ -341,6 +386,39 @@ export const JobsPage: React.FC = () => {
               </select>
             </label>
 
+            <label className="shrink-0">
+              <span className="sr-only">{p.jobsShowcase.sortLabel}</span>
+              <select
+                value={filters.sort ?? 'newest'}
+                onChange={(e) =>
+                  setFilters((f) => ({ ...f, sort: e.target.value as VacancySortMode }))
+                }
+                aria-label={p.jobsShowcase.sortLabel}
+                className="min-h-[44px] px-3.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)]/85 text-xs sm:text-sm font-semibold text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17BEFF]"
+              >
+                <option value="newest">{p.jobsShowcase.sortLabel}: {p.jobsShowcase.sortNewest}</option>
+                <option value="expiring">{p.jobsShowcase.sortLabel}: {p.jobsShowcase.sortExpiring}</option>
+              </select>
+            </label>
+
+            <button
+              type="button"
+              aria-pressed={Boolean(filters.savedOnly)}
+              onClick={() => setFilters((f) => ({ ...f, savedOnly: !f.savedOnly }))}
+              className={`shrink-0 inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-full border text-xs sm:text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17BEFF] ${
+                filters.savedOnly
+                  ? 'bg-[#FF5C7A]/18 border-[#FF5C7A]/60 text-[var(--text-primary)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-page)]/85 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Heart
+                className={`w-3.5 h-3.5 ${filters.savedOnly ? 'text-[#FF5C7A] fill-current' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{p.jobsShowcase.savedOnly}</span>
+              {savedCount > 0 && <span className="tabular-nums">({savedCount})</span>}
+            </button>
+
             {filters.tag && (
               <button
                 type="button"
@@ -364,7 +442,7 @@ export const JobsPage: React.FC = () => {
           </div>
         </section>
 
-        {/* Live status announcer */}
+        {/* Live results announcer */}
         <div role="status" aria-live="polite" className="sr-only">
           {loading
             ? p.common.loading
@@ -372,7 +450,7 @@ export const JobsPage: React.FC = () => {
               ? error
               : showEmptyShowcase
                 ? p.jobsShowcase.emptyShowcaseTitle
-                : p.jobsShowcase.countLabel(visibleItems.length)}
+                : p.jobsShowcase.countLabel(filteredItems.length)}
         </div>
 
         {/* Main 2-column showcase: cards + sticky sidebar */}
@@ -401,7 +479,11 @@ export const JobsPage: React.FC = () => {
             ) : visibleItems.length === 0 ? (
               <div className="p-10 rounded-[24px] jf-jobs-glass text-center space-y-4">
                 <p className="text-base font-bold text-[var(--text-primary)]">
-                  {hasActiveFilters ? p.jobs.emptyFiltered : p.jobs.emptyTitle}
+                  {filters.savedOnly
+                    ? p.jobsShowcase.emptySaved
+                    : hasActiveFilters
+                      ? p.jobs.emptyFiltered
+                      : p.jobs.emptyTitle}
                 </p>
                 {hasActiveFilters && (
                   <button
@@ -415,148 +497,43 @@ export const JobsPage: React.FC = () => {
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
-                  {visibleItems.map((v, idx) => {
-                    const loc = getLocalizedVacancyText(v, lang);
-                    const salary = formatSalaryRange(
-                      v.salary_min,
-                      v.salary_max,
-                      v.salary_currency,
-                      v.salary_visible,
-                      lang
-                    );
-                    const detailUrl = `/jobs/${encodeURIComponent(v.slug)}`;
-
-                    return (
-                      <article
-                        key={v.id}
-                        onPointerEnter={() => setHoveredJobIndex(idx)}
-                        onPointerLeave={() => setHoveredJobIndex(null)}
-                        className="h-full flex flex-col justify-between p-5 sm:p-6 rounded-[20px] jf-jobs-glass jf-jobs-card-hover"
-                      >
-                        <div>
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="flex items-center gap-3 min-w-0">
-                              {v.company?.logo_url ? (
-                                <img
-                                  src={v.company.logo_url}
-                                  alt={v.company.name}
-                                  width={40}
-                                  height={40}
-                                  loading="lazy"
-                                  className="w-10 h-10 rounded-[10px] object-cover border border-[var(--border-subtle)] bg-white shrink-0"
-                                  referrerPolicy="no-referrer"
-                                />
-                              ) : (
-                                <div
-                                  aria-hidden="true"
-                                  className="w-10 h-10 rounded-[10px] jf-jobs-monogram flex items-center justify-center text-xs font-extrabold shrink-0"
-                                >
-                                  {getCompanyMonogram(v.company?.name)}
-                                </div>
-                              )}
-                              <div className="min-w-0">
-                                <p className="text-xs font-semibold text-[var(--text-secondary)] truncate flex items-center gap-1">
-                                  <span className="truncate">{v.company?.name || '—'}</span>
-                                  {v.company?.verified && (
-                                    <BadgeCheck
-                                      className="w-3.5 h-3.5 text-[#17BEFF] shrink-0"
-                                      aria-label={p.jobs.companyVerified}
-                                    />
-                                  )}
-                                </p>
-                              </div>
-                            </div>
-
-                            {v.is_demo && (
-                              <span className="px-2.5 py-1 rounded-full border border-[#17BEFF]/55 bg-[#17BEFF]/12 text-[11px] font-bold text-[#17BEFF] shrink-0">
-                                {p.common.exampleBadge}
-                              </span>
-                            )}
-                          </div>
-
-                          <h2 className="mt-4 text-lg font-extrabold text-[var(--text-primary)] leading-snug">
-                            <a
-                              href={detailUrl}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                navigate(detailUrl);
-                              }}
-                              className="hover:text-[#17BEFF] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17BEFF] rounded"
-                            >
-                              {loc.title}
-                            </a>
-                          </h2>
-
-                          <div className="mt-3 flex flex-wrap gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
-                            <span className="px-2.5 py-1 rounded-full bg-[var(--bg-page)]/80 border border-[var(--border-subtle)]">
-                              {p.workFormats[v.work_format]}
-                            </span>
-                            <span className="px-2.5 py-1 rounded-full bg-[var(--bg-page)]/80 border border-[var(--border-subtle)]">
-                              {p.employmentTypes[v.employment_type]}
-                            </span>
-                            {v.city && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--bg-page)]/80 border border-[var(--border-subtle)]">
-                                <MapPin className="w-3 h-3" aria-hidden="true" />
-                                {v.city}
-                              </span>
-                            )}
-                          </div>
-
-                          {salary && (
-                            <p className="mt-3 text-base font-extrabold text-[#17BEFF] tabular-nums">
-                              {salary}
-                            </p>
-                          )}
-
-                          {Array.isArray(v.tags) && v.tags.length > 0 && (
-                            <div className="mt-3 flex flex-wrap gap-1.5">
-                              {v.tags.slice(0, 3).map((tag) => (
-                                <button
-                                  key={tag}
-                                  type="button"
-                                  onClick={() => setFilters((f) => ({ ...f, tag }))}
-                                  className="min-h-[32px] px-2.5 py-0.5 rounded-full text-[11px] font-semibold text-[var(--text-muted)] hover:text-[#17BEFF] border border-[var(--border-subtle)]"
-                                >
-                                  #{tag}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="mt-5 pt-4 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
-                          {v.valid_through ? (
-                            <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] tabular-nums">
-                              <Calendar className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                              {formatShortDate(v.valid_through, lang)}
-                            </span>
-                          ) : (
-                            <span />
-                          )}
-                          <a
-                            href={detailUrl}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              navigate(detailUrl);
-                            }}
-                            className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-full bg-[#0A63FF]/18 hover:bg-[#0A63FF] border border-[#0A63FF]/45 text-xs sm:text-sm font-bold text-[var(--text-primary)] hover:text-white transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17BEFF]"
-                          >
-                            {p.jobs.detailsBtn}
-                          </a>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
+                <LayoutGroup id="jobs-grid">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+                    {visibleItems.map((v, idx) => {
+                      const detailUrl = `/jobs/${encodeURIComponent(v.slug)}${
+                        import.meta.env.DEV && isDevPreview ? '?preview=1' : ''
+                      }`;
+                      return (
+                        <JobCard
+                          key={v.id}
+                          vacancy={v}
+                          index={idx}
+                          lang={lang}
+                          dict={p}
+                          detailUrl={detailUrl}
+                          isSaved={isSaved(v.id)}
+                          onToggleSave={toggleSaved}
+                          onTagClick={(tag) => setFilters((f) => ({ ...f, tag }))}
+                          onOpenDetail={handleOpenDetail}
+                        />
+                      );
+                    })}
+                  </div>
+                </LayoutGroup>
 
                 {canLoadMore && (
                   <div className="mt-8 flex justify-center">
                     <button
                       type="button"
                       disabled={loadingMore}
-                      onClick={() => void loadPage(rawItems.length, true)}
-                      className="min-h-[44px] px-7 py-2.5 rounded-full jf-jobs-glass hover:border-[#17BEFF] text-sm font-bold text-[var(--text-primary)] disabled:opacity-50"
+                      onClick={() => {
+                        if (isDevPreview) {
+                          setPreviewLimit((n) => n + PREVIEW_PAGE_SIZE);
+                        } else {
+                          void loadPage(rawItems.length, true);
+                        }
+                      }}
+                      className="min-h-[44px] px-7 py-2.5 rounded-full jf-jobs-glass hover:border-[#17BEFF] text-sm font-bold text-[var(--text-primary)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17BEFF]"
                     >
                       {loadingMore ? p.common.loading : p.jobs.loadMore}
                     </button>
@@ -566,7 +543,6 @@ export const JobsPage: React.FC = () => {
             )}
           </div>
 
-          {/* Sticky sidebar on desktop, below list on mobile */}
           <div className="lg:col-span-4 xl:col-span-3">
             <JobsSidebar />
           </div>

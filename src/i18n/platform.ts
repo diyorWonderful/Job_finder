@@ -131,6 +131,25 @@ const ruPlatform = {
       'Мы проверяем каждое предложение перед публикацией. Пока можно: опубликовать запрос в боте, проверить предложение в сканере или посмотреть, как всё работает.',
     networkError: 'Не удалось загрузить вакансии. Проверь соединение.',
     devPreviewBanner: 'Режим предпросмотра (DEV ?preview=1): показаны примеры карточек.',
+    badgeNew: 'Новая',
+    badgeExpiringSoon: 'Скоро истекает',
+    sortLabel: 'Сортировка',
+    sortNewest: 'Новые',
+    sortExpiring: 'Скоро истекают',
+    savedOnly: 'Только сохранённые',
+    saveVacancy: 'Сохранить вакансию',
+    unsaveVacancy: 'Убрать из сохранённых',
+    shareBtn: 'Поделиться',
+    linkCopied: 'Ссылка скопирована',
+    similarTitle: 'Похожие вакансии',
+    breadcrumbHome: 'Главная',
+    archivedTitle: 'Вакансия в архиве',
+    archivedDesc: 'Это предложение больше не принимает отклики. Посмотри актуальные вакансии в каталоге.',
+    expiredTitle: 'Срок вакансии истёк',
+    expiredDesc: 'Набор по этому предложению завершился. Загляни в каталог, чтобы найти актуальные задачи.',
+    ageRestrictedTitle: 'Недоступно на текущей ступени',
+    ageRestrictedDesc: 'Сейчас на платформе открыты только предложения 18+. Подростковые функции включаются по ступеням запуска.',
+    emptySaved: 'Ты пока не сохранил ни одной вакансии.',
     sidebar: {
       safeTitle: 'Как откликнуться безопасно',
       safeRules: [
@@ -354,6 +373,25 @@ const uzPlatform: PlatformDict = {
       'Har bir taklifni e’lon qilishdan oldin tekshiramiz. Hozircha botda so‘rov qoldirish, taklifni skanerda tekshirish yoki hammasi qanday ishlashini ko‘rish mumkin.', // needs_review
     networkError: 'Vakansiyalarni yuklab bo‘lmadi. Ulanishni tekshiring.', // needs_review
     devPreviewBanner: 'Ko‘rib chiqish rejimi (DEV ?preview=1): namuna kartochkalar.', // needs_review
+    badgeNew: 'Yangi', // needs_review
+    badgeExpiringSoon: 'Muddati tugayapti', // needs_review
+    sortLabel: 'Saralash', // needs_review
+    sortNewest: 'Yangilari', // needs_review
+    sortExpiring: 'Muddati yaqin', // needs_review
+    savedOnly: 'Faqat saqlanganlar', // needs_review
+    saveVacancy: 'Vakansiyani saqlash', // needs_review
+    unsaveVacancy: 'Saqlanganlardan olish', // needs_review
+    shareBtn: 'Ulashish', // needs_review
+    linkCopied: 'Havola nusxalandi', // needs_review
+    similarTitle: 'O‘xshash vakansiyalar', // needs_review
+    breadcrumbHome: 'Bosh sahifa', // needs_review
+    archivedTitle: 'Vakansiya arxivda', // needs_review
+    archivedDesc: 'Bu taklif bo‘yicha arizalar qabul qilinmayapti. Dolzarb vakansiyalarni katalogda ko‘ring.', // needs_review
+    expiredTitle: 'Vakansiya muddati tugagan', // needs_review
+    expiredDesc: 'Bu taklif bo‘yicha qabul yakunlangan. Dolzarb vazifalarni katalogda ko‘ring.', // needs_review
+    ageRestrictedTitle: 'Joriy bosqichda mavjud emas', // needs_review
+    ageRestrictedDesc: 'Hozir platformada faqat 18+ takliflar ochiq. O‘smirlar funksiyalari bosqichma-bosqich yoqiladi.', // needs_review
+    emptySaved: 'Siz hali birorta ham vakansiya saqlamagansiz.', // needs_review
     sidebar: {
       safeTitle: 'Qanday xavfsiz ariza berish', // needs_review
       safeRules: [

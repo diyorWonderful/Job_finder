@@ -20,6 +20,31 @@
   box-shadow: 0 16px 40px -24px rgba(2, 26, 110, 0.22);
 }
 
+/* Ensure high readability (>= 7:1) for headings & breadcrumbs in light mode over the deep-blue 3D background */
+.jf-jobs-light-veil {
+  display: none;
+}
+
+:root[data-theme='light'] .jf-jobs-light-veil {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(900px 520px at 14% 8%, rgba(215, 236, 255, 0.9), transparent 72%),
+    radial-gradient(760px 460px at 88% 18%, rgba(208, 240, 255, 0.82), transparent 70%),
+    linear-gradient(180deg, rgba(242, 247, 255, 0.9) 0%, rgba(235, 243, 255, 0.84) 55%, rgba(239, 245, 255, 0.92) 100%);
+}
+
+.jf-jobs-accent-link {
+  color: #17beff;
+}
+
+:root[data-theme='light'] .jf-jobs-accent-link {
+  color: #074bc4;
+}
+
 @supports (backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px)) {
   :root[data-theme='light'] .jf-jobs-glass {
     background: rgba(255, 255, 255, 0.82);

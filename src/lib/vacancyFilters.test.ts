@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   EMPTY_VACANCY_FILTERS,
   filterAndSortVacancies,
+  isVacancyExpiringSoon,
+  isVacancyNew,
   isVacancyPubliclyVisible,
+  parseVacancyFiltersFromSearch,
+  serializeVacancyFiltersToSearch,
 } from './vacancyFilters';
 import type { Company, Vacancy } from '../types/db';
 
@@ -74,5 +78,60 @@ describe('vacancyFilters', () => {
       NOW
     );
     expect(res.map((v) => v.id)).toEqual(['2']);
+  });
+
+  it('computes New (<= 3d) and ExpiringSoon (<= 7d) date badges accurately', () => {
+    expect(isVacancyNew('2026-12-19T12:00:00Z', NOW)).toBe(true); // 1d ago
+    expect(isVacancyNew('2026-12-17T12:00:00Z', NOW)).toBe(true); // 3d ago
+    expect(isVacancyNew('2026-12-16T12:00:00Z', NOW)).toBe(false); // 4d ago
+    expect(isVacancyNew(null, NOW)).toBe(false);
+
+    expect(isVacancyExpiringSoon('2026-12-23T12:00:00Z', NOW)).toBe(true); // 3d left
+    expect(isVacancyExpiringSoon('2026-12-27T12:00:00Z', NOW)).toBe(true); // 7d left
+    expect(isVacancyExpiringSoon('2026-12-28T12:00:00Z', NOW)).toBe(false); // 8d left
+    expect(isVacancyExpiringSoon('2026-12-19T12:00:00Z', NOW)).toBe(false); // expired
+    expect(isVacancyExpiringSoon(null, NOW)).toBe(false);
+  });
+
+  it('sorts by expiring soonest first and filters savedOnly ids', () => {
+    const soon = makeVacancy({ id: 'soon', valid_through: '2026-12-22T00:00:00Z' });
+    const later = makeVacancy({ id: 'later', valid_through: '2026-12-30T00:00:00Z' });
+    const none = makeVacancy({ id: 'none', valid_through: null });
+
+    const sorted = filterAndSortVacancies(
+      [none, later, soon],
+      { ...EMPTY_VACANCY_FILTERS, sort: 'expiring' },
+      'ru',
+      false,
+      NOW
+    );
+    expect(sorted.map((v) => v.id)).toEqual(['soon', 'later', 'none']);
+
+    const saved = filterAndSortVacancies(
+      [none, later, soon],
+      { ...EMPTY_VACANCY_FILTERS, savedOnly: true },
+      'ru',
+      false,
+      NOW,
+      new Set(['later'])
+    );
+    expect(saved.map((v) => v.id)).toEqual(['later']);
+  });
+
+  it('round-trips URL query params while preserving preview/debug3d flags', () => {
+    const state = {
+      query: 'figma',
+      workFormat: 'remote' as const,
+      employmentType: 'project' as const,
+      city: 'Ташкент',
+      category: 'design',
+      tag: 'banners',
+      sort: 'expiring' as const,
+      savedOnly: true,
+    };
+    const qs = serializeVacancyFiltersToSearch(state, '?preview=1&debug3d=1');
+    expect(qs).toContain('preview=1');
+    expect(qs).toContain('debug3d=1');
+    expect(parseVacancyFiltersFromSearch(qs)).toEqual(state);
   });
 });

@@ -219,6 +219,7 @@ export const JobsPage: React.FC = () => {
 
   return (
     <div className="relative min-h-screen pt-28 pb-20 px-4 sm:px-8">
+      <div aria-hidden="true" className="jf-jobs-light-veil" />
       {canMount3D && (
         <React.Suspense fallback={null}>
           <LazyJobsScene variant="catalog" />
@@ -231,7 +232,7 @@ export const JobsPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate('/')}
-              className="min-h-[44px] inline-flex items-center text-sm font-bold text-[#17BEFF] hover:underline rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17BEFF]"
+              className="min-h-[44px] inline-flex items-center text-sm font-bold jf-jobs-accent-link hover:underline rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17BEFF]"
             >
               {p.common.backHome}
             </button>

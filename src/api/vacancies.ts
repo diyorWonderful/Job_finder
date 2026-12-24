@@ -39,6 +39,35 @@ export async function fetchVacancyBySlug(slug: string): Promise<VacancyWithCompa
   return (data as unknown as VacancyWithCompany | null) ?? null;
 }
 
+export async function fetchSimilarVacancies(params: {
+  excludeId: string;
+  category?: string | null;
+  workFormat?: string;
+  limit?: number;
+}): Promise<VacancyWithCompany[]> {
+  const supabase = requireSupabaseClient();
+  const limit = params.limit ?? 3;
+
+  let query = supabase
+    .from('vacancies')
+    .select(VACANCY_SELECT)
+    .eq('status', 'published')
+    .is('deleted_at', null)
+    .neq('id', params.excludeId)
+    .order('published_at', { ascending: false, nullsFirst: false })
+    .limit(limit);
+
+  if (params.category) {
+    query = query.eq('category', params.category);
+  } else if (params.workFormat) {
+    query = query.eq('work_format', params.workFormat);
+  }
+
+  const { data, error } = await query;
+  if (error) return [];
+  return (data as unknown as VacancyWithCompany[]) ?? [];
+}
+
 export async function fetchAllVacanciesAdmin(): Promise<VacancyWithCompany[]> {
   const supabase = requireSupabaseClient();
   const { data, error } = await supabase

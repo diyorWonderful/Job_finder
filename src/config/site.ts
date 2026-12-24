@@ -1,4 +1,4 @@
-import pkg from '../../package.json';
+import { version as pkgVersion } from '../../package.json';
 
 // Single source of truth for bot URL and site metadata
 export const BOT_URL = 'https://t.me/JobFinder_official_bot';
@@ -14,7 +14,7 @@ export const SUPPORT_TELEGRAM_HANDLE = 'M1ZERExTG';
 export const SUPPORT_TELEGRAM_URL = `https://t.me/${SUPPORT_TELEGRAM_HANDLE}`;
 export const SUPPORT_EMAIL = 'jobfinderofficialbot@gmail.com';
 
-export const SITE_VERSION = pkg.version;
+export const SITE_VERSION = pkgVersion;
 
 export const SITE_CONFIG = {
   botUrl: BOT_URL,

@@ -1,0 +1,136 @@
+/* Lazy-only styles for /jobs and /jobs/:slug (ZERO edits to src/styles/) */
+
+.jf-jobs-glass {
+  background: rgba(6, 20, 74, 0.78);
+  border: 1px solid rgba(107, 227, 255, 0.18);
+  box-shadow: 0 18px 44px -26px rgba(2, 15, 74, 0.7);
+}
+
+@supports (backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px)) {
+  .jf-jobs-glass {
+    background: rgba(6, 20, 74, 0.72);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+}
+
+:root[data-theme='light'] .jf-jobs-glass {
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(2, 26, 110, 0.14);
+  box-shadow: 0 16px 40px -24px rgba(2, 26, 110, 0.22);
+}
+
+@supports (backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px)) {
+  :root[data-theme='light'] .jf-jobs-glass {
+    background: rgba(255, 255, 255, 0.82);
+  }
+}
+
+.jf-jobs-card-hover {
+  transition: transform 180ms ease-out, border-color 180ms ease-out, box-shadow 180ms ease-out;
+}
+
+.jf-jobs-card-hover:hover {
+  transform: translate3d(0, -3px, 0);
+  border-color: rgba(23, 190, 255, 0.58);
+}
+
+/* Pure GPU-only shimmer bar (transform only) */
+.jf-ghost-bar {
+  position: relative;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: rgba(107, 227, 255, 0.14);
+}
+
+:root[data-theme='light'] .jf-ghost-bar {
+  background: rgba(2, 26, 110, 0.09);
+}
+
+.jf-ghost-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(107, 227, 255, 0.28) 50%,
+    transparent 100%
+  );
+  transform: translate3d(-100%, 0, 0);
+  animation: jf-ghost-shimmer 2.1s ease-in-out infinite;
+}
+
+:root[data-theme='light'] .jf-ghost-bar::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(10, 99, 255, 0.16) 50%,
+    transparent 100%
+  );
+}
+
+@keyframes jf-ghost-shimmer {
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+/* Gentle SVG magnifying glass scanning across ghost cards */
+.jf-jobs-loupe-scan {
+  animation: jf-loupe-glide 7.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes jf-loupe-glide {
+  0%,
+  100% {
+    transform: translate3d(-56px, -6px, 0) rotate(-6deg);
+  }
+  50% {
+    transform: translate3d(56px, 8px, 0) rotate(5deg);
+  }
+}
+
+.jf-jobs-chips-scroll {
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.jf-jobs-chips-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.jf-jobs-monogram {
+  background: linear-gradient(135deg, #0a63ff 0%, #17beff 100%);
+  color: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jf-ghost-bar::after,
+  .jf-jobs-loupe-scan {
+    animation: none;
+    transform: none;
+  }
+  .jf-jobs-card-hover {
+    transition: none;
+  }
+  .jf-jobs-card-hover:hover {
+    transform: none;
+  }
+}
+
+:root[data-motion='reduced'] .jf-ghost-bar::after,
+:root[data-motion='reduced'] .jf-jobs-loupe-scan {
+  animation: none;
+  transform: none;
+}
+
+:root[data-motion='reduced'] .jf-jobs-card-hover {
+  transition: none;
+}
+
+:root[data-motion='reduced'] .jf-jobs-card-hover:hover {
+  transform: none;
+}

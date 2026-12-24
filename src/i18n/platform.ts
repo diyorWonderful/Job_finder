@@ -122,6 +122,38 @@ const ruPlatform = {
     notFoundDesc: 'Возможно, она снята с публикации или ссылка устарела.',
     backToJobs: '← Все вакансии',
   },
+  jobsShowcase: {
+    subtitle: 'Реальные предложения. Без предоплат. Общение внутри платформы.',
+    countLabel: (n: number) => `Найдено: ${n}`,
+    searchShortcutHint: '/',
+    emptyShowcaseTitle: 'Вакансии скоро появятся',
+    emptyShowcaseBody:
+      'Мы проверяем каждое предложение перед публикацией. Пока можно: опубликовать запрос в боте, проверить предложение в сканере или посмотреть, как всё работает.',
+    networkError: 'Не удалось загрузить вакансии. Проверь соединение.',
+    devPreviewBanner: 'Режим предпросмотра (DEV ?preview=1): показаны примеры карточек.',
+    sidebar: {
+      safeTitle: 'Как откликнуться безопасно',
+      safeRules: [
+        'Веди всю переписку только внутри платформы.',
+        'Не соглашайся на предоплату, залоги и переводы.',
+        'Не передавай пароли, коды из SMS и фото документов.',
+      ],
+      scannerTitle: 'Проверь предложение',
+      scannerDesc: 'Вставь текст задачи или переписки — сканер покажет тревожные сигналы.',
+      scannerBtn: 'Открыть сканер',
+      botTitle: 'Не нашёл подходящее?',
+      botDesc: 'Оставь запрос или следи за новыми заданиями в Telegram-боте JobFinder.',
+      botBtn: 'Открыть бота',
+    },
+    actions: {
+      botCardTitle: 'Telegram-бот',
+      botCardDesc: 'Опубликуй запрос или следи за обновлениями.',
+      scannerCardTitle: 'Проверь предложение',
+      scannerCardDesc: 'Быстрый разбор подозрительного текста.',
+      roadmapCardTitle: 'Как всё работает',
+      roadmapCardDesc: 'Пять шагов от профиля до портфолио.',
+    },
+  },
   login: {
     title: 'Вход',
     subtitle: 'Используй аккаунт, чтобы откликаться на вакансии и вести сделки внутри платформы.',
@@ -312,6 +344,38 @@ const uzPlatform: PlatformDict = {
     notFoundTitle: 'Vakansiya topilmadi',
     notFoundDesc: 'Ehtimol, u arxivga olingan yoki havola eskirgan.',
     backToJobs: '← Barcha vakansiyalar',
+  },
+  jobsShowcase: {
+    subtitle: 'Haqiqiy takliflar. Oldindan to‘lovlarsiz. Muloqot platforma ichida.', // needs_review
+    countLabel: (n: number) => `Topildi: ${n}`, // needs_review
+    searchShortcutHint: '/',
+    emptyShowcaseTitle: 'Vakansiyalar tez orada paydo bo‘ladi', // needs_review
+    emptyShowcaseBody:
+      'Har bir taklifni e’lon qilishdan oldin tekshiramiz. Hozircha botda so‘rov qoldirish, taklifni skanerda tekshirish yoki hammasi qanday ishlashini ko‘rish mumkin.', // needs_review
+    networkError: 'Vakansiyalarni yuklab bo‘lmadi. Ulanishni tekshiring.', // needs_review
+    devPreviewBanner: 'Ko‘rib chiqish rejimi (DEV ?preview=1): namuna kartochkalar.', // needs_review
+    sidebar: {
+      safeTitle: 'Qanday xavfsiz ariza berish', // needs_review
+      safeRules: [
+        'Barcha yozishmalarni faqat platforma ichida olib boring.', // needs_review
+        'Oldindan to‘lov, garov va pul o‘tkazmalariga rozi bo‘lmang.', // needs_review
+        'Parollar, SMS kodlari va hujjat suratlarini yubormang.', // needs_review
+      ],
+      scannerTitle: 'Taklifni tekshir', // needs_review
+      scannerDesc: 'Vazifa yoki yozishma matnini kiriting — skaner xavfli belgilarni ko‘rsatadi.', // needs_review
+      scannerBtn: 'Skanerni ochish', // needs_review
+      botTitle: 'Mosini topmadingizmi?', // needs_review
+      botDesc: 'JobFinder Telegram-botida so‘rov qoldiring yoki yangi topshiriqlarni kuzating.', // needs_review
+      botBtn: 'Botni ochish', // needs_review
+    },
+    actions: {
+      botCardTitle: 'Telegram-bot', // needs_review
+      botCardDesc: 'So‘rov qoldiring yoki yangiliklarni kuzating.', // needs_review
+      scannerCardTitle: 'Taklifni tekshirish', // needs_review
+      scannerCardDesc: 'Shubhali matnni tezkor tahlil qilish.', // needs_review
+      roadmapCardTitle: 'Qanday ishlaydi', // needs_review
+      roadmapCardDesc: 'Profildan portfoliogacha besh qadam.', // needs_review
+    },
   },
   login: {
     title: 'Kirish',

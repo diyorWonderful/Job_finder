@@ -1,8 +1,686 @@
 rules_version = '2';
 
-// FB1 deny-all stub — full Security Rules are implemented in FB3.
+// JobFinder Cloud Firestore Security Rules (Spark plan, zero Cloud Functions).
+// Principle: deny everything by default, allow explicitly with least privilege.
+// VERIFY: test against Firestore Emulator with `npm run test:rules` (Java 21+ required).
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // =========================================================================
+    // HELPERS (every get/exists/getAfter counts toward Firestore limits:
+    //   10 calls per single-doc request, 20 calls per batch/transaction — VERIFY:)
+    // =========================================================================
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function verified() {
+      return signedIn()
+        && ('email_verified' in request.auth.token)
+        && request.auth.token.email_verified == true;
+    }
+
+    function emailLower() {
+      return signedIn()
+        && ('email' in request.auth.token)
+        && request.auth.token.email is string
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasMyUserDoc() {
+      return signedIn() && exists(userDocPath(request.auth.uid));
+    }
+
+    function myUserData() {
+      return get(userDocPath(request.auth.uid)).data;
+    }
+
+    function myRole() {
+      return hasMyUserDoc() ? myUserData().role : 'anon';
+    }
+
+    function roleRank(role) {
+      return role == 'superadmin' ? 6
+        : role == 'admin' ? 5
+        : role == 'moderator' ? 4
+        : role == 'editor' ? 3
+        : role == 'employer' ? 2
+        : role == 'user' ? 1
+        : 0;
+    }
+
+    function atLeast(minRole) {
+      return signedIn() && roleRank(myRole()) >= roleRank(minRole);
+    }
+
+    function isStaff() {
+      return atLeast('editor');
+    }
+
+    function notBanned() {
+      return signedIn()
+        && hasMyUserDoc()
+        && myUserData().banned == false
+        && myUserData().account_status == 'active';
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // Only invoked via short-circuit when min_age < 18 to avoid unnecessary get() reads
+    function teenStageEnabled() {
+      let p = /databases/$(database)/documents/siteSettings/public;
+      return exists(p) && get(p).data.teen_stage_enabled == true;
+    }
+
+    // RE2-compatible contact & secret heuristic (no lookaheads or backreferences).
+    // NOTE: Heuristic defense only — cannot guarantee catching all obfuscated contacts.
+    function hasContactOrSecret(text) {
+      return text.matches('(?i).*(https?://|www\\.|t\\.me/|telegram|whatsapp|viber|instagram|@[a-z0-9_]{3,}|\\+?[0-9][0-9\\s().-]{7,}[0-9]|парол|parol|смс[\\s-]?код|sms[\\s-]?kod|код\\s+из|одноразов|cvv|пин[\\s-]?код).*');
+    }
+
+    function isSafeOptionalUrl(val) {
+      return val == null || val == '' || (val is string && val.matches('^https://[^\\s]+$'));
+    }
+
+    // Deterministic 10-minute readRequests buckets (VERIFY: int(request.time.toMillis() / 600000))
+    function readReqPath(targetType, targetId, bucket) {
+      return /databases/$(database)/documents/readRequests/$(request.auth.uid + '_' + targetType + '_' + targetId + '_' + string(bucket));
+    }
+
+    function hasValidReadRequest(targetType, targetId) {
+      let b = int(request.time.toMillis() / 600000);
+      return exists(readReqPath(targetType, targetId, b))
+        || exists(readReqPath(targetType, targetId, b - 1));
+    }
+
+    // Checks that the same write batch updates rateLimits/{uid}.{field} == request.time
+    // and enforces cooldownSeconds against the previous timestamp.
+    function rateLimitUpdated(field, cooldownSeconds) {
+      let rlPath = /databases/$(database)/documents/rateLimits/$(request.auth.uid);
+      return signedIn()
+        && getAfter(rlPath).data[field] == request.time
+        && (
+          !exists(rlPath)
+          || !(field in get(rlPath).data)
+          || get(rlPath).data[field] == null
+          || request.time > get(rlPath).data[field] + duration.value(cooldownSeconds, 's')
+        );
+    }
+
+    // Validates atomic self-claim of staffInvites/{emailLower} in one batch
+    function isValidInviteClaim(uid) {
+      let email = emailLower();
+      let invitePath = /databases/$(database)/documents/staffInvites/$(email);
+      let inv = get(invitePath).data;
+      let invAfter = getAfter(invitePath).data;
+      return isOwner(uid)
+        && verified()
+        && email != ''
+        && exists(invitePath)
+        && inv.email_normalized == email
+        && inv.used_at == null
+        && inv.revoked_at == null
+        && inv.expires_at > request.time
+        && request.resource.data.role == inv.role
+        && invAfter.used_at == request.time
+        && invAfter.used_by == uid;
+    }
+
+    function isValidSuperadminCounterOnRoleChange() {
+      let cPath = /databases/$(database)/documents/siteSettings/superadminCount;
+      let prevRole = resource.data.role;
+      let nextRole = request.resource.data.role;
+      let prevCount = exists(cPath) ? get(cPath).data.count : 0;
+      let nextCount = getAfter(cPath).data.count;
+      return (prevRole == 'superadmin' && nextRole == 'superadmin')
+        || (prevRole != 'superadmin' && nextRole != 'superadmin')
+        || (prevRole == 'superadmin' && nextRole != 'superadmin' && prevCount >= 2 && nextCount == prevCount - 1)
+        || (prevRole != 'superadmin' && nextRole == 'superadmin' && nextCount == prevCount + 1);
+    }
+
+    // =========================================================================
+    // USERS (public/semi-public profile — NO e-mail stored here)
+    // =========================================================================
+    match /users/{uid} {
+      // Signed-in owner or staff can read; public cannot list users
+      allow get: if isOwner(uid) || isStaff();
+      allow list: if isStaff();
+
+      // Self-creation strictly as unbanned active 'user'
+      allow create: if isOwner(uid)
+        && request.resource.data.role == 'user'
+        && request.resource.data.banned == false
+        && request.resource.data.banned_until == null
+        && request.resource.data.ban_reason == null
+        && request.resource.data.account_status == 'active'
+        && request.resource.data.created_at == request.time
+        && request.resource.data.updated_at == request.time;
+
+      // Update branches:
+      // 1) Self-profile edit (cannot touch role, banned*, created_at)
+      // 2) Self-claim of verified staffInvite in atomic batch
+      // 3) Superadmin changing someone else's role with superadminCount guard
+      // 4) Moderator+ applying/lifting ban strictly on lower-rank user
+      // 5) Admin+ promoting user to employer during employerRequest approval
+      allow update: if (
+          isOwner(uid)
+          && !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['role', 'banned', 'banned_until', 'ban_reason', 'created_at'])
+          && request.resource.data.updated_at == request.time
+          && (
+            request.resource.data.account_status != 'pending_deletion'
+            || resource.data.role != 'superadmin'
+            || (exists(/databases/$(database)/documents/siteSettings/superadminCount)
+              && get(/databases/$(database)/documents/siteSettings/superadminCount).data.count >= 2)
+          )
+        )
+        || (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'updated_at'])
+          && request.resource.data.updated_at == request.time
+          && isValidInviteClaim(uid)
+        )
+        || (
+          atLeast('superadmin')
+          && !isOwner(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'updated_at'])
+          && request.resource.data.updated_at == request.time
+          && isValidSuperadminCounterOnRoleChange()
+        )
+        || (
+          atLeast('moderator')
+          && !isOwner(uid)
+          && roleRank(resource.data.role) < roleRank(myRole())
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['banned', 'banned_until', 'ban_reason', 'updated_at'])
+          && request.resource.data.updated_at == request.time
+        )
+        || (
+          atLeast('admin')
+          && resource.data.role == 'user'
+          && request.resource.data.role == 'employer'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'updated_at'])
+          && request.resource.data.updated_at == request.time
+        );
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // USERS PRIVATE (e-mail stored separately — never public)
+    // =========================================================================
+    match /usersPrivate/{uid} {
+      allow get: if isOwner(uid)
+        || (atLeast('admin') && hasValidReadRequest('user_email', uid));
+      allow list: if false;
+      allow create, update: if isOwner(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.updated_at == request.time;
+      allow delete: if isOwner(uid);
+    }
+
+    // =========================================================================
+    // COMPANIES & CATALOG
+    // =========================================================================
+    match /companies/{companyId} {
+      allow read: if true;
+      allow create: if (isStaff() || atLeast('admin'))
+        && isSafeOptionalUrl(request.resource.data.logo_url)
+        && request.resource.data.created_at == request.time
+        && request.resource.data.updated_at == request.time;
+      allow update: if isStaff()
+        && isSafeOptionalUrl(request.resource.data.logo_url)
+        && request.resource.data.updated_at == request.time;
+      allow delete: if atLeast('admin');
+    }
+
+    match /catalog/{kind} {
+      allow read: if kind in ['categories', 'tags', 'cities'];
+      allow create, update: if isStaff()
+        && kind in ['categories', 'tags', 'cities']
+        && request.resource.data.updated_by == request.auth.uid
+        && request.resource.data.updated_at == request.time;
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // SLUGS (unique vacancy slug reservation)
+    // =========================================================================
+    match /slugs/{slug} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if (isStaff() || (atLeast('employer') && notBanned()))
+        && request.resource.data.created_at == request.time;
+      allow update: if false;
+      allow delete: if isStaff();
+    }
+
+    // =========================================================================
+    // VACANCIES & REVISIONS
+    // =========================================================================
+    match /vacancies/{vacancyId} {
+      allow get: if (
+          resource.data.status == 'published'
+          && resource.data.deleted_at == null
+          && (resource.data.valid_through == null || resource.data.valid_through > request.time)
+          && (resource.data.min_age >= 18 || teenStageEnabled())
+        )
+        || isStaff()
+        || (signedIn() && resource.data.owner_id == request.auth.uid);
+
+      // NOTE: valid_through > request.time is enforced on `get` and filtered on client for `list`
+      // to avoid clock-skew permission-denied errors and Firestore multi-inequality limits.
+      allow list: if (
+          resource.data.status == 'published'
+          && resource.data.deleted_at == null
+          && (resource.data.min_age >= 18 || teenStageEnabled())
+        )
+        || isStaff()
+        || (signedIn() && resource.data.owner_id == request.auth.uid);
+
+      allow create: if (
+          isStaff()
+          && request.resource.data.created_at == request.time
+          && request.resource.data.updated_at == request.time
+        )
+        || (
+          atLeast('employer')
+          && notBanned()
+          && request.resource.data.owner_id == request.auth.uid
+          && request.resource.data.status == 'draft'
+          && request.resource.data.deleted_at == null
+          && request.resource.data.created_at == request.time
+          && request.resource.data.updated_at == request.time
+        );
+
+      allow update: if (
+          isStaff()
+          && request.resource.data.updated_at == request.time
+        )
+        || (
+          atLeast('employer')
+          && notBanned()
+          && resource.data.owner_id == request.auth.uid
+          && resource.data.status == 'draft'
+          && request.resource.data.status == 'draft'
+          && request.resource.data.owner_id == resource.data.owner_id
+          && request.resource.data.updated_at == request.time
+        );
+
+      allow delete: if atLeast('superadmin');
+
+      match /revisions/{revId} {
+        allow read: if isStaff();
+        allow create: if (isStaff() || (atLeast('employer') && notBanned()))
+          && request.resource.data.changed_by == request.auth.uid
+          && request.resource.data.created_at == request.time;
+        allow update: if false;
+        allow delete: if atLeast('superadmin');
+      }
+    }
+
+    // =========================================================================
+    // APPLICATIONS (composite id: {applicantUid}_{vacancyId})
+    // =========================================================================
+    match /applications/{appId} {
+      allow get: if signedIn() && (
+        resource.data.applicant_id == request.auth.uid
+        || resource.data.owner_id == request.auth.uid
+        || isStaff()
+      );
+      allow list: if signedIn() && (
+        resource.data.applicant_id == request.auth.uid
+        || resource.data.owner_id == request.auth.uid
+        || isStaff()
+      );
+
+      allow create: if notBanned()
+        && appId == request.auth.uid + '_' + request.resource.data.vacancy_id
+        && request.resource.data.applicant_id == request.auth.uid
+        && request.resource.data.status == 'new'
+        && request.resource.data.message is string
+        && request.resource.data.message.size() >= 1
+        && request.resource.data.message.size() <= 2000
+        && request.resource.data.created_at == request.time
+        && request.resource.data.updated_at == request.time
+        && rateLimitUpdated('last_application_at', 30);
+
+      allow update: if (
+          signedIn()
+          && resource.data.applicant_id == request.auth.uid
+          && request.resource.data.status == 'withdrawn'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updated_at'])
+          && request.resource.data.updated_at == request.time
+        )
+        || (
+          signedIn()
+          && (resource.data.owner_id == request.auth.uid || isStaff())
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updated_at'])
+          && request.resource.data.updated_at == request.time
+        );
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // DEALS, DEADLINE EVENTS & MESSAGES
+    // =========================================================================
+    match /deals/{dealId} {
+      allow get, list: if signedIn() && (
+        request.auth.uid in resource.data.participant_uids
+        || atLeast('moderator')
+      );
+
+      allow create: if signedIn()
+        && notBanned()
+        && (request.auth.uid == request.resource.data.owner_id || isStaff())
+        && request.resource.data.status == 'negotiating'
+        && request.resource.data.deadline_confirmed == false
+        && request.resource.data.participant_uids is list
+        && request.resource.data.created_at == request.time
+        && request.resource.data.updated_at == request.time;
+
+      allow update: if signedIn()
+        && request.resource.data.updated_at == request.time
+        && (
+          (
+            request.auth.uid in resource.data.participant_uids
+            && (
+              // Propose future deadline
+              (
+                request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['deadline_at', 'deadline_proposed_by', 'deadline_confirmed', 'updated_at'])
+                && request.resource.data.deadline_proposed_by == request.auth.uid
+                && request.resource.data.deadline_confirmed == false
+                && request.resource.data.deadline_at > request.time
+              )
+              // Confirm deadline proposed by the OTHER participant
+              || (
+                request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['deadline_confirmed', 'updated_at'])
+                && resource.data.deadline_at != null
+                && resource.data.deadline_confirmed == false
+                && resource.data.deadline_proposed_by != request.auth.uid
+                && request.resource.data.deadline_confirmed == true
+              )
+              // Status update
+              || (
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updated_at'])
+                && request.resource.data.status in ['negotiating', 'in_progress', 'delivered', 'closed', 'cancelled']
+              )
+            )
+          )
+          || (
+            atLeast('moderator')
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updated_at'])
+            && request.resource.data.status in ['negotiating', 'in_progress', 'delivered', 'closed', 'cancelled']
+          )
+        );
+
+      allow delete: if false;
+
+      match /deadlineEvents/{eventId} {
+        allow read: if signedIn() && (
+          request.auth.uid in get(/databases/$(database)/documents/deals/$(dealId)).data.participant_uids
+          || atLeast('moderator')
+        );
+        allow create: if signedIn()
+          && request.resource.data.actor_id == request.auth.uid
+          && request.resource.data.created_at == request.time
+          && (
+            request.auth.uid in get(/databases/$(database)/documents/deals/$(dealId)).data.participant_uids
+            || atLeast('moderator')
+          );
+        allow update, delete: if false;
+      }
+
+      match /messages/{msgId} {
+        // Participants read freely; moderators ONLY with a fresh immutable readRequests record
+        allow read: if signedIn() && (
+          request.auth.uid in get(/databases/$(database)/documents/deals/$(dealId)).data.participant_uids
+          || (atLeast('moderator') && hasValidReadRequest('deal_messages', dealId))
+        );
+
+        allow create: if notBanned()
+          && request.auth.uid in get(/databases/$(database)/documents/deals/$(dealId)).data.participant_uids
+          && request.resource.data.deal_id == dealId
+          && request.resource.data.sender_id == request.auth.uid
+          && request.resource.data.body is string
+          && request.resource.data.body.size() >= 1
+          && request.resource.data.body.size() <= 2000
+          && !hasContactOrSecret(request.resource.data.body)
+          && request.resource.data.created_at == request.time;
+
+        allow update, delete: if false;
+      }
+    }
+
+    // =========================================================================
+    // REPORTS
+    // =========================================================================
+    match /reports/{reportId} {
+      allow read: if signedIn() && (
+        resource.data.reporter_id == request.auth.uid
+        || atLeast('moderator')
+      );
+
+      allow create: if notBanned()
+        && request.resource.data.reporter_id == request.auth.uid
+        && request.resource.data.status == 'open'
+        && (request.resource.data.details == null || (request.resource.data.details is string && request.resource.data.details.size() <= 500))
+        && request.resource.data.created_at == request.time
+        && request.resource.data.updated_at == request.time
+        && rateLimitUpdated('last_report_at', 60);
+
+      allow update: if atLeast('moderator')
+        && request.resource.data.updated_at == request.time
+        && request.resource.data.status in ['open', 'in_review', 'resolved', 'dismissed'];
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // SANCTIONS
+    // =========================================================================
+    match /sanctions/{sanctionId} {
+      allow read: if signedIn() && (
+        resource.data.user_id == request.auth.uid
+        || atLeast('moderator')
+      );
+      allow create: if atLeast('moderator')
+        && request.resource.data.created_by == request.auth.uid
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 10
+        && request.resource.data.created_at == request.time;
+      allow update: if atLeast('moderator')
+        && request.resource.data.lifted_by == request.auth.uid
+        && request.resource.data.lifted_at == request.time;
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // STAFF INVITES (doc id = normalized lowercase e-mail)
+    // =========================================================================
+    match /staffInvites/{emailId} {
+      allow get: if atLeast('admin') || (verified() && emailLower() == emailId);
+      allow list: if atLeast('admin');
+
+      allow create: if atLeast('admin')
+        && emailId == request.resource.data.email_normalized
+        && request.resource.data.invited_by == request.auth.uid
+        && request.resource.data.used_at == null
+        && request.resource.data.used_by == null
+        && request.resource.data.revoked_at == null
+        && request.resource.data.created_at == request.time
+        && request.resource.data.expires_at > request.time
+        && request.resource.data.expires_at <= request.time + duration.value(14, 'd')
+        && (
+          roleRank(request.resource.data.role) < roleRank(myRole())
+          || (atLeast('superadmin')
+            && request.resource.data.role == 'superadmin'
+            && request.resource.data.confirm_superadmin == true)
+        );
+
+      allow update: if (
+          atLeast('admin')
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revoked_at'])
+          && request.resource.data.revoked_at == request.time
+        )
+        || (
+          verified()
+          && emailLower() == emailId
+          && resource.data.used_at == null
+          && resource.data.revoked_at == null
+          && resource.data.expires_at > request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used_at', 'used_by'])
+          && request.resource.data.used_at == request.time
+          && request.resource.data.used_by == request.auth.uid
+          && getAfter(userDocPath(request.auth.uid)).data.role == resource.data.role
+        );
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // EMPLOYER REQUESTS
+    // =========================================================================
+    match /employerRequests/{reqId} {
+      allow read: if signedIn() && (
+        resource.data.user_id == request.auth.uid
+        || atLeast('moderator')
+      );
+
+      allow create: if notBanned()
+        && request.resource.data.user_id == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.company_name is string
+        && request.resource.data.company_name.size() >= 2
+        && request.resource.data.company_name.size() <= 160
+        && request.resource.data.details is string
+        && request.resource.data.details.size() >= 10
+        && request.resource.data.details.size() <= 1000
+        && isSafeOptionalUrl(request.resource.data.website)
+        && request.resource.data.created_at == request.time
+        && rateLimitUpdated('last_employer_request_at', 300);
+
+      allow update: if resource.data.status == 'pending'
+        && request.resource.data.reviewed_by == request.auth.uid
+        && request.resource.data.reviewed_at == request.time
+        && (
+          (request.resource.data.status == 'rejected' && atLeast('moderator'))
+          || (request.resource.data.status == 'approved' && atLeast('admin'))
+        );
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // FAQ & ANNOUNCEMENTS
+    // =========================================================================
+    match /faq/{faqId} {
+      allow read: if resource.data.published == true || isStaff();
+      allow create, update: if isStaff()
+        && request.resource.data.updated_at == request.time;
+      allow delete: if atLeast('admin');
+    }
+
+    match /announcements/{id} {
+      allow read: if resource.data.active == true || isStaff();
+      allow create, update: if isStaff()
+        && request.resource.data.updated_at == request.time;
+      allow delete: if atLeast('admin');
+    }
+
+    // =========================================================================
+    // SITE SETTINGS & HISTORY
+    // =========================================================================
+    match /siteSettings/{key} {
+      allow read: if key == 'public' || isStaff();
+      allow create, update: if (
+          key == 'superadminCount'
+          && atLeast('superadmin')
+          && request.resource.data.count is int
+          && request.resource.data.count >= 1
+        )
+        || (
+          key in ['public', 'teen_stage_enabled', 'legal_reviewed', 'indexing_enabled', 'require_mfa_staff']
+          && atLeast('superadmin')
+        )
+        || (
+          !(key in ['public', 'superadminCount', 'teen_stage_enabled', 'legal_reviewed', 'indexing_enabled', 'require_mfa_staff'])
+          && isStaff()
+        );
+      allow delete: if false;
+    }
+
+    match /siteSettingsHistory/{id} {
+      allow read: if atLeast('admin');
+      allow create: if isStaff()
+        && request.resource.data.updated_by == request.auth.uid
+        && request.resource.data.created_at == request.time;
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // AUDIT LOG (strictly append-only)
+    // =========================================================================
+    match /auditLog/{logId} {
+      allow read: if atLeast('admin');
+      allow create: if signedIn()
+        && request.resource.data.actor_id == request.auth.uid
+        && request.resource.data.created_at == request.time;
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // READ REQUESTS (immutable justifications for reading others' messages/email)
+    // =========================================================================
+    match /readRequests/{reqId} {
+      allow read: if atLeast('admin') || (signedIn() && resource.data.staff_uid == request.auth.uid);
+      allow create: if atLeast('moderator')
+        && request.resource.data.staff_uid == request.auth.uid
+        && request.resource.data.target_type in ['deal_messages', 'user_email']
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 10
+        && request.resource.data.reason.size() <= 500
+        && request.resource.data.created_at == request.time
+        && (
+          request.resource.data.target_type == 'deal_messages'
+          || atLeast('admin')
+        );
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // RATE LIMITS (per-user cooldown timestamps)
+    // =========================================================================
+    match /rateLimits/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create, update: if isOwner(uid)
+        && (
+          !('last_application_at' in request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys())
+          || request.resource.data.last_application_at == request.time
+        )
+        && (
+          !('last_report_at' in request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys())
+          || request.resource.data.last_report_at == request.time
+        )
+        && (
+          !('last_employer_request_at' in request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys())
+          || request.resource.data.last_employer_request_at == request.time
+        );
+      allow delete: if false;
+    }
+
+    // Default deny for anything unmatched
     match /{document=**} {
       allow read, write: if false;
     }

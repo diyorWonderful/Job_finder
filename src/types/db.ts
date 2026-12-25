@@ -21,6 +21,20 @@ export type AnnouncementLevel = 'info' | 'warning';
 export type AccountStatus = 'active' | 'pending_deletion';
 export type EmployerRequestStatus = 'pending' | 'approved' | 'rejected';
 
+/**
+ * Provider-agnostic authenticated user snapshot (Firebase Auth mapped here in FB2).
+ * Authorization role is NEVER taken from this object — only from Firestore `users/{uid}`.
+ */
+export interface AuthUser {
+  id: string;
+  uid: string;
+  email?: string;
+  emailVerified: boolean;
+}
+
+/**
+ * Public/semi-public user profile stored in `users/{uid}` (NO e-mail stored here).
+ */
 export interface Profile {
   id: string;
   role: UserRole;
@@ -39,6 +53,16 @@ export interface Profile {
   last_seen_at?: string | null;
 }
 
+/**
+ * Sensitive user record stored in `usersPrivate/{uid}` (owner read, admin+ read with readRequest).
+ */
+export interface UserPrivate {
+  uid: string;
+  email: string;
+  email_normalized: string;
+  updated_at?: string;
+}
+
 export interface StaffInvite {
   id: string;
   email_normalized: string;
@@ -50,6 +74,7 @@ export interface StaffInvite {
   used_by: string | null;
   revoked_at: string | null;
   note: string | null;
+  confirm_superadmin?: boolean;
 }
 
 export interface EmployerRequest {
@@ -129,6 +154,7 @@ export interface Vacancy {
   salary_visible: boolean;
   category: string | null;
   tags: string[];
+  search_tokens?: string[];
   min_age: number;
   status: VacancyStatus;
   is_demo: boolean;
@@ -159,6 +185,12 @@ export interface Application {
   applicant_id: string;
   message: string;
   status: ApplicationStatus;
+  owner_id?: string | null;
+  vacancy_slug?: string | null;
+  vacancy_title_ru?: string | null;
+  vacancy_title_uz?: string | null;
+  company_id?: string | null;
+  applicant_name?: string | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -175,6 +207,15 @@ export interface Deal {
   deadline_at: string | null;
   deadline_proposed_by: string | null;
   deadline_confirmed: boolean;
+  participant_uids?: string[];
+  vacancy_id?: string | null;
+  vacancy_slug?: string | null;
+  vacancy_title_ru?: string | null;
+  vacancy_title_uz?: string | null;
+  owner_id?: string | null;
+  company_id?: string | null;
+  applicant_id?: string | null;
+  applicant_name?: string | null;
   last_moderated_at?: string | null;
   created_at?: string;
   updated_at?: string;
@@ -246,6 +287,27 @@ export interface AuditLogEntry {
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
   created_at: string;
+}
+
+export interface ReadRequest {
+  id: string;
+  staff_uid: string;
+  target_type: 'deal_messages' | 'user_email';
+  target_id: string;
+  reason: string;
+  created_at: string;
+}
+
+export interface RateLimitDoc {
+  last_application_at?: string | null;
+  last_report_at?: string | null;
+  last_employer_request_at?: string | null;
+}
+
+export interface CursorPage<T> {
+  items: T[];
+  lastCursor: string | null;
+  hasMore: boolean;
 }
 
 export interface FaqItem {

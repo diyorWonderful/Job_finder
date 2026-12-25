@@ -1,185 +1,428 @@
-import { getSupabaseClient, requireSupabaseClient } from '../lib/supabase';
+import {
+  getFirebaseFirestoreModule,
+  requireFirebaseAuth,
+  requireFirebaseDb,
+} from '../lib/firebase';
+import { isoToDate, toIsoString } from '../lib/firestoreTimestamp';
 import type {
   DealDeadlineEvent,
   DealMessage,
   DealStatus,
   DealWithDetails,
 } from '../types/db';
+import {
+  buildReadRequestDocId,
+  clampLimit,
+  containsBlockedContact,
+  makeAuditPayload,
+} from './_firestoreHelpers';
 
-const DEAL_DETAIL_SELECT =
-  'id, application_id, status, deadline_at, deadline_proposed_by, deadline_confirmed, created_at, updated_at, application:applications(id, vacancy_id, applicant_id, message, status, vacancy:vacancies(id, slug, title_ru, title_uz, owner_id, company_id), applicant:profiles(id, display_name))';
+function mapDeal(id: string, data: Record<string, unknown>): DealWithDetails {
+  const vacancyId = (data.vacancy_id as string | null) ?? null;
+  const applicantId = (data.applicant_id as string | null) ?? null;
+  return {
+    id,
+    application_id: String(data.application_id ?? ''),
+    status: (data.status as DealStatus) ?? 'negotiating',
+    deadline_at: toIsoString(data.deadline_at),
+    deadline_proposed_by: (data.deadline_proposed_by as string | null) ?? null,
+    deadline_confirmed: Boolean(data.deadline_confirmed),
+    participant_uids: Array.isArray(data.participant_uids)
+      ? data.participant_uids.map(String)
+      : [],
+    vacancy_id: vacancyId,
+    vacancy_slug: (data.vacancy_slug as string | null) ?? null,
+    vacancy_title_ru: (data.vacancy_title_ru as string | null) ?? null,
+    vacancy_title_uz: (data.vacancy_title_uz as string | null) ?? null,
+    owner_id: (data.owner_id as string | null) ?? null,
+    company_id: (data.company_id as string | null) ?? null,
+    applicant_id: applicantId,
+    applicant_name: (data.applicant_name as string | null) ?? null,
+    last_moderated_at: toIsoString(data.last_moderated_at),
+    created_at: toIsoString(data.created_at) ?? undefined,
+    updated_at: toIsoString(data.updated_at) ?? undefined,
+    application: {
+      id: String(data.application_id ?? ''),
+      vacancy_id: vacancyId ?? '',
+      applicant_id: applicantId ?? '',
+      message: '',
+      status: 'accepted',
+      vacancy: vacancyId
+        ? {
+            id: vacancyId,
+            slug: String(data.vacancy_slug ?? ''),
+            title_ru: String(data.vacancy_title_ru ?? ''),
+            title_uz: (data.vacancy_title_uz as string | null) ?? null,
+            owner_id: (data.owner_id as string | null) ?? null,
+            company_id: (data.company_id as string | null) ?? null,
+          }
+        : null,
+      applicant: applicantId
+        ? {
+            id: applicantId,
+            display_name: (data.applicant_name as string | null) ?? null,
+          }
+        : null,
+    },
+  };
+}
 
-export async function fetchMyDeals(): Promise<DealWithDetails[]> {
-  const supabase = requireSupabaseClient();
-  const { data, error } = await supabase
-    .from('deals')
-    .select(DEAL_DETAIL_SELECT)
-    .order('updated_at', { ascending: false, nullsFirst: false });
+function mapMessage(dealId: string, id: string, data: Record<string, unknown>): DealMessage {
+  return {
+    id,
+    deal_id: dealId,
+    sender_id: String(data.sender_id ?? ''),
+    body: String(data.body ?? ''),
+    created_at: toIsoString(data.created_at) ?? new Date().toISOString(),
+  };
+}
 
-  if (error) throw error;
-  return (data as unknown as DealWithDetails[]) ?? [];
+export async function fetchMyDeals(pageSize = 30): Promise<DealWithDetails[]> {
+  const auth = await requireFirebaseAuth();
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  if (!auth.currentUser) return [];
+
+  const q = fs.query(
+    fs.collection(db, 'deals'),
+    fs.where('participant_uids', 'array-contains', auth.currentUser.uid),
+    fs.orderBy('updated_at', 'desc'),
+    fs.limit(clampLimit(pageSize))
+  );
+  const snap = await fs.getDocs(q);
+  return snap.docs.map((d) => mapDeal(d.id, d.data() as Record<string, unknown>));
 }
 
 export async function fetchDealById(id: string): Promise<DealWithDetails | null> {
-  const supabase = requireSupabaseClient();
-  const { data, error } = await supabase
-    .from('deals')
-    .select(DEAL_DETAIL_SELECT)
-    .eq('id', id)
-    .maybeSingle();
-
-  if (error) throw error;
-  return (data as unknown as DealWithDetails | null) ?? null;
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  const snap = await fs.getDoc(fs.doc(db, 'deals', id));
+  if (!snap.exists()) return null;
+  return mapDeal(snap.id, snap.data() as Record<string, unknown>);
 }
 
-export async function fetchDealMessages(dealId: string): Promise<DealMessage[]> {
-  const supabase = requireSupabaseClient();
-  const { data, error } = await supabase
-    .from('deal_messages')
-    .select('id, deal_id, sender_id, body, created_at')
-    .eq('deal_id', dealId)
-    .order('created_at', { ascending: true });
-
-  if (error) throw error;
-  return (data as DealMessage[]) ?? [];
+export async function fetchDealMessages(dealId: string, pageSize = 50): Promise<DealMessage[]> {
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  const q = fs.query(
+    fs.collection(db, 'deals', dealId, 'messages'),
+    fs.orderBy('created_at', 'asc'),
+    fs.limit(clampLimit(pageSize))
+  );
+  const snap = await fs.getDocs(q);
+  return snap.docs.map((d) => mapMessage(dealId, d.id, d.data() as Record<string, unknown>));
 }
 
 export async function sendDealMessage(dealId: string, body: string): Promise<DealMessage> {
-  const supabase = requireSupabaseClient();
-  const { data: userData, error: userErr } = await supabase.auth.getUser();
-  if (userErr || !userData.user) throw new Error('FORBIDDEN');
+  const auth = await requireFirebaseAuth();
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  const user = auth.currentUser;
+  if (!user) throw new Error('UNAUTHENTICATED');
 
   const trimmed = body.trim().slice(0, 2000);
-  const { data, error } = await supabase
-    .from('deal_messages')
-    .insert({
-      deal_id: dealId,
-      sender_id: userData.user.id,
-      body: trimmed,
-    })
-    .select('id, deal_id, sender_id, body, created_at')
-    .single();
+  if (!trimmed) throw new Error('INVALID_DETAILS');
+  if (containsBlockedContact(trimmed)) {
+    throw new Error('CONTACT_INFO_BLOCKED');
+  }
 
-  if (error) throw error;
-  return data as DealMessage;
+  const msgRef = fs.doc(fs.collection(db, 'deals', dealId, 'messages'));
+  const now = fs.serverTimestamp();
+  await fs.setDoc(msgRef, {
+    deal_id: dealId,
+    sender_id: user.uid,
+    body: trimmed,
+    created_at: now,
+  });
+
+  return {
+    id: msgRef.id,
+    deal_id: dealId,
+    sender_id: user.uid,
+    body: trimmed,
+    created_at: new Date().toISOString(),
+  };
 }
 
-export async function fetchDealDeadlineEvents(dealId: string): Promise<DealDeadlineEvent[]> {
-  const supabase = requireSupabaseClient();
-  const { data, error } = await supabase
-    .from('deal_deadline_events')
-    .select('id, deal_id, actor_id, event_type, deadline_at, created_at')
-    .eq('deal_id', dealId)
-    .order('created_at', { ascending: false });
-
-  if (error) throw error;
-  return (data as DealDeadlineEvent[]) ?? [];
+export async function fetchDealDeadlineEvents(
+  dealId: string,
+  pageSize = 30
+): Promise<DealDeadlineEvent[]> {
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  const q = fs.query(
+    fs.collection(db, 'deals', dealId, 'deadlineEvents'),
+    fs.orderBy('created_at', 'desc'),
+    fs.limit(clampLimit(pageSize))
+  );
+  const snap = await fs.getDocs(q);
+  return snap.docs.map((d) => {
+    const data = d.data() as Record<string, unknown>;
+    return {
+      id: d.id,
+      deal_id: dealId,
+      actor_id: (data.actor_id as string | null) ?? null,
+      event_type: String(data.event_type ?? ''),
+      deadline_at: toIsoString(data.deadline_at),
+      created_at: toIsoString(data.created_at) ?? '',
+    };
+  });
 }
 
 export async function createDealRpc(applicationId: string): Promise<string | null> {
-  const supabase = requireSupabaseClient();
-  const { data, error } = await supabase.rpc('create_deal', {
-    p_application: applicationId,
+  const auth = await requireFirebaseAuth();
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  const user = auth.currentUser;
+  if (!user) throw new Error('UNAUTHENTICATED');
+
+  const appSnap = await fs.getDoc(fs.doc(db, 'applications', applicationId));
+  if (!appSnap.exists()) throw new Error('NOT_FOUND');
+  const app = appSnap.data() as Record<string, unknown>;
+
+  const applicantId = String(app.applicant_id ?? '');
+  const ownerId = String(app.owner_id ?? user.uid);
+  const participants = Array.from(new Set([applicantId, ownerId].filter(Boolean)));
+  const dealRef = fs.doc(fs.collection(db, 'deals'));
+  const eventRef = fs.doc(fs.collection(db, 'deals', dealRef.id, 'deadlineEvents'));
+  const now = fs.serverTimestamp();
+
+  const batch = fs.writeBatch(db);
+  batch.set(dealRef, {
+    application_id: applicationId,
+    status: 'negotiating',
+    deadline_at: null,
+    deadline_proposed_by: null,
+    deadline_confirmed: false,
+    participant_uids: participants,
+    vacancy_id: (app.vacancy_id as string | null) ?? null,
+    vacancy_slug: (app.vacancy_slug as string | null) ?? null,
+    vacancy_title_ru: (app.vacancy_title_ru as string | null) ?? null,
+    vacancy_title_uz: (app.vacancy_title_uz as string | null) ?? null,
+    owner_id: ownerId,
+    company_id: (app.company_id as string | null) ?? null,
+    applicant_id: applicantId,
+    applicant_name: (app.applicant_name as string | null) ?? null,
+    created_at: now,
+    updated_at: now,
   });
-  if (error) throw error;
-  if (typeof data === 'string') return data;
-  if (data && typeof data === 'object' && 'id' in data) {
-    return String((data as { id: unknown }).id);
-  }
-  return null;
+  batch.set(eventRef, {
+    deal_id: dealRef.id,
+    actor_id: user.uid,
+    event_type: 'deal_created',
+    deadline_at: null,
+    created_at: now,
+  });
+  await batch.commit();
+  return dealRef.id;
 }
 
 export async function proposeDeadlineRpc(dealId: string, isoDeadline: string): Promise<void> {
-  const supabase = requireSupabaseClient();
-  const { error } = await supabase.rpc('propose_deadline', {
-    p_deal: dealId,
-    p_deadline: isoDeadline,
+  const targetDate = isoToDate(isoDeadline);
+  if (!targetDate || targetDate.getTime() <= Date.now()) {
+    throw new Error('DEADLINE_IN_PAST');
+  }
+  const auth = await requireFirebaseAuth();
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  const user = auth.currentUser;
+  if (!user) throw new Error('UNAUTHENTICATED');
+
+  const now = fs.serverTimestamp();
+  const batch = fs.writeBatch(db);
+  batch.update(fs.doc(db, 'deals', dealId), {
+    deadline_at: targetDate,
+    deadline_proposed_by: user.uid,
+    deadline_confirmed: false,
+    updated_at: now,
   });
-  if (error) throw error;
+  batch.set(fs.doc(fs.collection(db, 'deals', dealId, 'deadlineEvents')), {
+    deal_id: dealId,
+    actor_id: user.uid,
+    event_type: 'deadline_proposed',
+    deadline_at: targetDate,
+    created_at: now,
+  });
+  await batch.commit();
 }
 
 export async function confirmDeadlineRpc(dealId: string): Promise<void> {
-  const supabase = requireSupabaseClient();
-  const { error } = await supabase.rpc('confirm_deadline', {
-    p_deal: dealId,
+  const auth = await requireFirebaseAuth();
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  const user = auth.currentUser;
+  if (!user) throw new Error('UNAUTHENTICATED');
+
+  const snap = await fs.getDoc(fs.doc(db, 'deals', dealId));
+  if (!snap.exists()) throw new Error('NOT_FOUND');
+  const data = snap.data() as Record<string, unknown>;
+  if (!data.deadline_at || data.deadline_confirmed) {
+    throw new Error('NOTHING_TO_CONFIRM');
+  }
+  if (String(data.deadline_proposed_by ?? '') === user.uid) {
+    throw new Error('FORBIDDEN');
+  }
+
+  const now = fs.serverTimestamp();
+  const batch = fs.writeBatch(db);
+  batch.update(fs.doc(db, 'deals', dealId), {
+    deadline_confirmed: true,
+    updated_at: now,
   });
-  if (error) throw error;
+  batch.set(fs.doc(fs.collection(db, 'deals', dealId, 'deadlineEvents')), {
+    deal_id: dealId,
+    actor_id: user.uid,
+    event_type: 'deadline_confirmed',
+    deadline_at: data.deadline_at,
+    created_at: now,
+  });
+  await batch.commit();
 }
 
 export async function setDealStatusRpc(dealId: string, status: DealStatus): Promise<void> {
-  const supabase = requireSupabaseClient();
-  const { error } = await supabase.rpc('set_deal_status', {
-    p_deal: dealId,
-    p_status: status,
+  const auth = await requireFirebaseAuth();
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  const user = auth.currentUser;
+  if (!user) throw new Error('UNAUTHENTICATED');
+
+  const now = fs.serverTimestamp();
+  const batch = fs.writeBatch(db);
+  batch.update(fs.doc(db, 'deals', dealId), {
+    status,
+    updated_at: now,
   });
-  if (error) throw error;
+  batch.set(fs.doc(fs.collection(db, 'deals', dealId, 'deadlineEvents')), {
+    deal_id: dealId,
+    actor_id: user.uid,
+    event_type: `status_${status}`,
+    deadline_at: null,
+    created_at: now,
+  });
+  await batch.commit();
 }
 
-// VERIFY: включите Supabase Realtime (postgres_changes) для таблицы site.deal_messages
+/**
+ * Firestore real-time listener with visibility pause & fallback signal.
+ */
 export function subscribeDealMessages(
   dealId: string,
   onInsert: (msg: DealMessage) => void,
   onStatus?: (status: 'subscribed' | 'fallback') => void
 ): () => void {
-  const supabase = getSupabaseClient();
-  if (!supabase) {
-    onStatus?.('fallback');
-    return () => {};
-  }
+  let cancelled = false;
+  let unsubscribeSnap: (() => void) | null = null;
+  const seenIds = new Set<string>();
 
-  const channel = supabase
-    .channel(`deal-messages-${dealId}`)
-    .on(
-      'postgres_changes',
-      {
-        event: 'INSERT',
-        schema: 'site',
-        table: 'deal_messages',
-        filter: `deal_id=eq.${dealId}`,
-      },
-      (payload) => {
-        if (payload.new && typeof payload.new === 'object') {
-          onInsert(payload.new as DealMessage);
+  const attach = async () => {
+    try {
+      const db = await requireFirebaseDb();
+      const fs = await getFirebaseFirestoreModule();
+      if (cancelled || document.hidden) return;
+
+      const q = fs.query(
+        fs.collection(db, 'deals', dealId, 'messages'),
+        fs.orderBy('created_at', 'desc'),
+        fs.limit(20)
+      );
+      unsubscribeSnap = fs.onSnapshot(
+        q,
+        (snapshot) => {
+          onStatus?.('subscribed');
+          snapshot.docChanges().forEach((change) => {
+            if (change.type === 'added' && !seenIds.has(change.doc.id)) {
+              seenIds.add(change.doc.id);
+              onInsert(
+                mapMessage(dealId, change.doc.id, change.doc.data() as Record<string, unknown>)
+              );
+            }
+          });
+        },
+        () => {
+          onStatus?.('fallback');
         }
-      }
-    )
-    .subscribe((status) => {
-      if (status === 'SUBSCRIBED') {
-        onStatus?.('subscribed');
-      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-        onStatus?.('fallback');
-      }
-    });
+      );
+    } catch {
+      onStatus?.('fallback');
+    }
+  };
+
+  const onVisibility = () => {
+    if (document.hidden) {
+      unsubscribeSnap?.();
+      unsubscribeSnap = null;
+    } else {
+      void attach();
+    }
+  };
+
+  document.addEventListener('visibilitychange', onVisibility);
+  void attach();
 
   return () => {
-    void supabase.removeChannel(channel);
+    cancelled = true;
+    document.removeEventListener('visibilitychange', onVisibility);
+    unsubscribeSnap?.();
   };
 }
 
-export async function fetchAllDealsAdmin(): Promise<DealWithDetails[]> {
-  const supabase = requireSupabaseClient();
-  const { data, error } = await supabase
-    .from('deals')
-    .select(DEAL_DETAIL_SELECT)
-    .order('updated_at', { ascending: false, nullsFirst: false });
-
-  if (error) throw error;
-  return (data as unknown as DealWithDetails[]) ?? [];
+export async function fetchAllDealsAdmin(pageSize = 50): Promise<DealWithDetails[]> {
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  const q = fs.query(
+    fs.collection(db, 'deals'),
+    fs.orderBy('updated_at', 'desc'),
+    fs.limit(clampLimit(pageSize))
+  );
+  const snap = await fs.getDocs(q);
+  return snap.docs.map((d) => mapDeal(d.id, d.data() as Record<string, unknown>));
 }
 
+/**
+ * Spark audited read:
+ * 1) Creates immutable readRequests/{staffUid}_deal_messages_{dealId}_{bucket} + auditLog in a batch.
+ * 2) Reads messages; firestore.rules verifies the fresh readRequest exists.
+ */
 export async function adminReadDealMessagesRpc(
   dealId: string,
   reason: string
 ): Promise<DealMessage[]> {
   const trimmed = reason.trim();
-  if (!trimmed) {
+  if (trimmed.length < 10) {
     throw new Error('REASON_REQUIRED');
   }
-  const supabase = requireSupabaseClient();
-  const { data, error } = await supabase.rpc('admin_read_deal_messages', {
-    p_deal: dealId,
-    p_reason: trimmed,
+  const auth = await requireFirebaseAuth();
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  const user = auth.currentUser;
+  if (!user) throw new Error('UNAUTHENTICATED');
+
+  const mySnap = await fs.getDoc(fs.doc(db, 'users', user.uid));
+  const actorRole = String(mySnap.data()?.role ?? 'user');
+  const reqId = buildReadRequestDocId(user.uid, 'deal_messages', dealId);
+  const now = fs.serverTimestamp();
+
+  const batch = fs.writeBatch(db);
+  batch.set(fs.doc(db, 'readRequests', reqId), {
+    staff_uid: user.uid,
+    target_type: 'deal_messages',
+    target_id: dealId,
+    reason: trimmed.slice(0, 500),
+    created_at: now,
   });
-  if (error) throw error;
-  return (data as DealMessage[]) ?? [];
+  batch.set(
+    fs.doc(fs.collection(db, 'auditLog')),
+    makeAuditPayload({
+      actorId: user.uid,
+      actorRole,
+      action: 'deal_messages_read_requested',
+      entity: 'deals',
+      entityId: dealId,
+      reason: trimmed.slice(0, 500),
+      createdAt: now,
+    })
+  );
+  await batch.commit();
+
+  return fetchDealMessages(dealId, 50);
 }

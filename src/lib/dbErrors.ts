@@ -7,6 +7,9 @@ const KNOWN_CODES = [
   'REASON_REQUIRED',
   'ALREADY_APPLIED',
   'MFA_REQUIRED',
+  'MFA_UNAVAILABLE_ON_SPARK',
+  'REAUTH_REQUIRED',
+  'STORAGE_DISABLED',
   'LAST_SUPERADMIN',
   'CANNOT_CHANGE_OWN_ROLE',
   'AUDIT_LOG_IMMUTABLE',
@@ -28,9 +31,11 @@ const KNOWN_CODES = [
   'WEAK_PASSWORD',
   'FILE_TOO_LARGE',
   'INVALID_FILE_TYPE',
+  'FIREBASE_NOT_CONFIGURED',
   'SUPABASE_NOT_CONFIGURED',
   'INVALID_CREDENTIALS',
   'RATE_LIMITED',
+  'UNAVAILABLE',
   'NOT_FOUND',
   'FORBIDDEN',
 ] as const;
@@ -52,6 +57,7 @@ export function extractDbErrorCode(err: unknown): string {
     status?: unknown;
   };
 
+  const rawCode = typeof obj.code === 'string' ? obj.code.trim().toLowerCase() : '';
   const haystack = [obj.message, obj.details, obj.hint, obj.code]
     .filter((v): v is string => typeof v === 'string')
     .join(' ');
@@ -60,10 +66,36 @@ export function extractDbErrorCode(err: unknown): string {
     if (haystack.toUpperCase().includes(code)) return code;
   }
 
+  // Firebase Firestore codes
+  if (rawCode === 'permission-denied') return 'FORBIDDEN';
+  if (rawCode === 'unauthenticated') return 'UNAUTHENTICATED';
+  if (rawCode === 'not-found') return 'NOT_FOUND';
+  if (rawCode === 'already-exists') return 'UNIQUE_VIOLATION';
+  if (rawCode === 'resource-exhausted') return 'RATE_LIMITED';
+  if (rawCode === 'unavailable' || rawCode === 'deadline-exceeded') return 'UNAVAILABLE';
+  if (rawCode === 'failed-precondition') return 'PRECONDITION_FAILED';
+
+  // Firebase Auth codes (neutral messages to reduce email enumeration)
+  if (
+    rawCode === 'auth/invalid-credential' ||
+    rawCode === 'auth/wrong-password' ||
+    rawCode === 'auth/user-not-found'
+  ) {
+    return 'INVALID_CREDENTIALS';
+  }
+  if (rawCode === 'auth/email-already-in-use') return 'USER_EXISTS';
+  if (rawCode === 'auth/weak-password') return 'WEAK_PASSWORD';
+  if (rawCode === 'auth/too-many-requests') return 'RATE_LIMITED';
+  if (rawCode === 'auth/requires-recent-login') return 'REAUTH_REQUIRED';
+  if (rawCode === 'auth/invalid-email') return 'INVALID_EMAIL';
+  if (rawCode === 'auth/network-request-failed') return 'UNAVAILABLE';
+  if (rawCode === 'auth/user-disabled') return 'FORBIDDEN';
+
+  // Legacy Postgres/Supabase codes (kept until FB7 cleanup)
   if (obj.code === '23505') return 'UNIQUE_VIOLATION';
   if (obj.code === '42501') return 'FORBIDDEN';
   if (obj.code === 'PGRST116') return 'NOT_FOUND';
-  if (obj.status === 429 || /rate limit|too many requests/i.test(haystack)) {
+  if (obj.status === 429 || /rate limit|too many requests|quota/i.test(haystack)) {
     return 'RATE_LIMITED';
   }
   if (/invalid login credentials/i.test(haystack)) {
@@ -90,6 +122,30 @@ const MESSAGES: Record<string, { ru: string; uz: string }> = {
     ru: 'Недостаточно прав для выполнения этого действия.',
     uz: 'Bu amalni bajarish uchun ruxsat yetarli emas.',
   },
+  UNAUTHENTICATED: {
+    ru: 'Сначала войди в аккаунт и попробуй снова.',
+    uz: 'Avval akkauntga kiring va qayta urinib ko‘ring.', // needs_review
+  },
+  UNAVAILABLE: {
+    ru: 'Сервис временно недоступен или нет связи. Попробуй чуть позже.',
+    uz: 'Xizmat vaqtincha mavjud emas yoki aloqa yo‘q. Birozdan so‘ng urinib ko‘ring.', // needs_review
+  },
+  PRECONDITION_FAILED: {
+    ru: 'Действие сейчас невозможно: проверь заполненные данные или обнови страницу.',
+    uz: 'Amalni hozir bajarib bo‘lmaydi: ma’lumotlarni tekshiring yoki sahifani yangilang.', // needs_review
+  },
+  REAUTH_REQUIRED: {
+    ru: 'В целях безопасности войди повторно или подтверди пароль перед этим действием.',
+    uz: 'Xavfsizlik uchun ushbu amaldan oldin qayta kiring yoki parolni tasdiqlang.', // needs_review
+  },
+  MFA_UNAVAILABLE_ON_SPARK: {
+    ru: 'Двухфакторная защита сейчас не подключена. Используй надёжный пароль и повторное подтверждение.',
+    uz: 'Ikki bosqichli himoya hozir ulanmagan. Ishonchli parol va qayta tasdiqlashdan foydalaning.', // needs_review
+  },
+  STORAGE_DISABLED: {
+    ru: 'Загрузка файлов отключена. Укажи внешнюю ссылку https:// на логотип или оставь монограмму.',
+    uz: 'Fayl yuklash o‘chirilgan. Logotip uchun https:// havola kiriting yoki monogrammani qoldiring.', // needs_review
+  },
   DEADLINE_IN_PAST: {
     ru: 'Срок не может быть в прошлом. Выбери будущую дату и время.',
     uz: 'Muddat o‘tgan vaqtda bo‘lishi mumkin emas. Kelajakdagi sana va vaqtni tanlang.',
@@ -107,8 +163,8 @@ const MESSAGES: Record<string, { ru: string; uz: string }> = {
     uz: 'Sababni ko‘rsating (kamida 10 belgi). Bu amal jurnalga yoziladi.',
   },
   MFA_REQUIRED: {
-    ru: 'Для этого действия требуется подтверждённый второй фактор (MFA TOTP / aal2).',
-    uz: 'Bu amal uchun tasdiqlangan ikkinchi faktor (MFA TOTP / aal2) talab qilinadi.',
+    ru: 'Для этого действия требуется подтверждённый второй фактор.',
+    uz: 'Bu amal uchun tasdiqlangan ikkinchi faktor talab qilinadi.', // needs_review
   },
   LAST_SUPERADMIN: {
     ru: 'Нельзя понизить последнего активного superadmin.',
@@ -207,16 +263,20 @@ const MESSAGES: Record<string, { ru: string; uz: string }> = {
     uz: 'Yozuv topilmadi yoki unga kirish huquqi yo‘q.',
   },
   INVALID_CREDENTIALS: {
-    ru: 'Неверный email или пароль.',
-    uz: 'Email yoki parol noto‘g‘ri.',
+    ru: 'Не удалось войти. Проверь e-mail и пароль.',
+    uz: 'Kirib bo‘lmadi. E-mail va parolni tekshiring.', // needs_review
   },
   USER_EXISTS: {
-    ru: 'Аккаунт с таким email уже зарегистрирован.',
-    uz: 'Bu email bilan akkaunt allaqachon ro‘yxatdan o‘tgan.',
+    ru: 'Не удалось завершить регистрацию. Если аккаунт уже есть, попробуй войти или восстановить пароль.',
+    uz: 'Ro‘yxatdan o‘tishni yakunlab bo‘lmadi. Akkaunt mavjud bo‘lsa, kirishga yoki parolni tiklashga urinib ko‘ring.', // needs_review
   },
   RATE_LIMITED: {
-    ru: 'Слишком много попыток. Подожди немного и попробуй снова.',
-    uz: 'Urinishlar juda ko‘p. Biroz kuting va qayta urinib ko‘ring.',
+    ru: 'Слишком много попыток или превышен лимит. Подожди немного и попробуй снова.',
+    uz: 'Urinishlar juda ko‘p yoki limit oshdi. Biroz kuting va qayta urinib ko‘ring.', // needs_review
+  },
+  FIREBASE_NOT_CONFIGURED: {
+    ru: 'Функция скоро заработает. Пока можно воспользоваться ботом и сканером на главной.',
+    uz: 'Funksiya tez orada ishga tushadi. Hozircha bot va bosh sahifadagi skanerdan foydalanishingiz mumkin.', // needs_review
   },
   SUPABASE_NOT_CONFIGURED: {
     ru: 'Функция скоро заработает. Пока можно воспользоваться ботом и сканером на главной.',

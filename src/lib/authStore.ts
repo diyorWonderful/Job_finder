@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import type { User } from '@supabase/supabase-js';
 import {
   getCurrentUserWithProfile,
   getMfaAssuranceLevel,
@@ -8,13 +7,13 @@ import {
   type TotpFactorSummary,
 } from '../api/auth';
 import { isBackendReady } from './backendStatus';
-import { getSupabaseClient } from './supabase';
-import type { Profile } from '../types/db';
+import { getFirebaseAuth, getFirebaseAuthModule } from './firebase';
+import type { AuthUser, Profile } from '../types/db';
 
 export interface AuthSessionState {
   configured: boolean;
   loading: boolean;
-  user: User | null;
+  user: AuthUser | null;
   profile: Profile | null;
   mfa: MfaStatus | null;
   totpFactors: TotpFactorSummary[];
@@ -80,17 +79,10 @@ export async function refreshAuthSession(): Promise<void> {
         return;
       }
 
-      let mfa: MfaStatus | null = null;
-      let totpFactors: TotpFactorSummary[] = [];
-      try {
-        [mfa, totpFactors] = await Promise.all([
-          getMfaAssuranceLevel(),
-          listTotpFactors(),
-        ]);
-      } catch {
-        mfa = null;
-        totpFactors = [];
-      }
+      const [mfa, totpFactors] = await Promise.all([
+        getMfaAssuranceLevel().catch(() => null),
+        listTotpFactors().catch(() => [] as TotpFactorSummary[]),
+      ]);
 
       state = {
         configured: true,
@@ -127,35 +119,34 @@ function ensureInitialized() {
     return;
   }
 
-  const supabase = getSupabaseClient();
-  if (!supabase) {
-    state = { ...state, configured: false, loading: false };
-    return;
-  }
-
-  // Subscribe to auth events (never trusts user_metadata for role)
-  supabase.auth.onAuthStateChange((event) => {
-    if (event === 'PASSWORD_RECOVERY') {
-      state = { ...state, recoveryActive: true };
-      notify();
-    } else if (event === 'SIGNED_OUT') {
-      state = {
-        configured: true,
-        loading: false,
-        user: null,
-        profile: null,
-        mfa: null,
-        totpFactors: [],
-        recoveryActive: false,
-      };
-      emitHeaderHint();
+  void (async () => {
+    const auth = await getFirebaseAuth();
+    if (!auth) {
+      state = { ...state, configured: false, loading: false };
       notify();
       return;
     }
+    const authMod = await getFirebaseAuthModule();
+    // Subscribe lazily to Firebase Auth; role is always fetched from Firestore users/{uid}
+    authMod.onAuthStateChanged(auth, (fbUser) => {
+      if (!fbUser) {
+        state = {
+          configured: true,
+          loading: false,
+          user: null,
+          profile: null,
+          mfa: null,
+          totpFactors: [],
+          recoveryActive: false,
+        };
+        emitHeaderHint();
+        notify();
+        return;
+      }
+      void refreshAuthSession();
+    });
     void refreshAuthSession();
-  });
-
-  void refreshAuthSession();
+  })();
 }
 
 export function clearRecoveryFlag(): void {
@@ -179,7 +170,6 @@ export function useAuthSession(): AuthSessionState & { refresh: () => Promise<vo
     ensureInitialized();
     const listener = () => setSnap(state);
     listeners.add(listener);
-    // Sync immediately in case state changed before effect attached
     setSnap(state);
     return () => {
       listeners.delete(listener);

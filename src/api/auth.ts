@@ -1,39 +1,114 @@
-import type { User } from '@supabase/supabase-js';
-import { getSupabaseClient, requireSupabaseClient } from '../lib/supabase';
-import type { EmployerRequest, Profile, StaffInvite, UserRole } from '../types/db';
+import {
+  getFirebaseAuth,
+  getFirebaseAuthModule,
+  getFirebaseDb,
+  getFirebaseFirestoreModule,
+  requireFirebaseAuth,
+  requireFirebaseDb,
+} from '../lib/firebase';
+import { toIsoString } from '../lib/firestoreTimestamp';
+import type { AuthUser, EmployerRequest, Profile, StaffInvite, UserRole } from '../types/db';
+import { clampLimit, makeAuditPayload, mapProfileDoc, normalizeEmail } from './_firestoreHelpers';
 
 export interface AuthSnapshot {
-  user: User;
+  user: AuthUser;
   profile: Profile | null;
 }
 
-const PROFILE_COLUMNS =
-  'id, role, display_name, banned, banned_until, ban_reason, adult_confirmed_at, terms_accepted_at, terms_version, locale, account_status, deletion_requested_at, created_at, updated_at, last_seen_at';
-
-export async function getCurrentUserWithProfile(): Promise<AuthSnapshot | null> {
-  const supabase = getSupabaseClient();
-  if (!supabase) return null;
-
-  const { data: userData, error: userErr } = await supabase.auth.getUser();
-  if (userErr || !userData.user) return null;
-
-  // Authorization roles are strictly read from site.profiles under RLS (never user_metadata)
-  const { data: profileData } = await supabase
-    .from('profiles')
-    .select(PROFILE_COLUMNS)
-    .eq('id', userData.user.id)
-    .maybeSingle();
-
+function toAuthUser(raw: {
+  uid: string;
+  email: string | null;
+  emailVerified: boolean;
+}): AuthUser {
   return {
-    user: userData.user,
-    profile: (profileData as Profile | null) ?? null,
+    id: raw.uid,
+    uid: raw.uid,
+    email: raw.email ?? undefined,
+    emailVerified: Boolean(raw.emailVerified),
   };
 }
 
+function emitHeaderHint(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('jf-auth-hint'));
+  }
+}
+
+async function ensureOwnProfileDocs(
+  user: AuthUser,
+  defaults?: { displayName?: string | null; locale?: 'ru' | 'uz' }
+): Promise<Profile> {
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  const userRef = fs.doc(db, 'users', user.uid);
+  const privRef = fs.doc(db, 'usersPrivate', user.uid);
+
+  const snap = await fs.getDoc(userRef);
+  if (snap.exists()) {
+    return mapProfileDoc(snap.id, snap.data() as Record<string, unknown>);
+  }
+
+  const now = fs.serverTimestamp();
+  const cleanName = defaults?.displayName?.trim().slice(0, 60) || null;
+  const locale: 'ru' | 'uz' = defaults?.locale === 'uz' ? 'uz' : 'ru';
+
+  const batch = fs.writeBatch(db);
+  batch.set(userRef, {
+    role: 'user',
+    display_name: cleanName,
+    banned: false,
+    banned_until: null,
+    ban_reason: null,
+    adult_confirmed_at: null,
+    terms_accepted_at: null,
+    terms_version: null,
+    locale,
+    account_status: 'active',
+    deletion_requested_at: null,
+    created_at: now,
+    updated_at: now,
+    last_seen_at: now,
+  });
+
+  if (user.email) {
+    batch.set(privRef, {
+      uid: user.uid,
+      email: user.email.trim(),
+      email_normalized: normalizeEmail(user.email),
+      updated_at: now,
+    });
+  }
+
+  await batch.commit();
+  const created = await fs.getDoc(userRef);
+  return mapProfileDoc(created.id, (created.data() ?? {}) as Record<string, unknown>);
+}
+
+export async function getCurrentUserWithProfile(): Promise<AuthSnapshot | null> {
+  const auth = await getFirebaseAuth();
+  const db = await getFirebaseDb();
+  if (!auth || !db) return null;
+
+  const current = auth.currentUser;
+  if (!current) return null;
+
+  const user = toAuthUser(current);
+  const fs = await getFirebaseFirestoreModule();
+  const snap = await fs.getDoc(fs.doc(db, 'users', user.uid));
+  // Role is ALWAYS read strictly from Firestore users/{uid}, never from token claims/metadata
+  const profile = snap.exists()
+    ? mapProfileDoc(snap.id, snap.data() as Record<string, unknown>)
+    : null;
+
+  return { user, profile };
+}
+
 export async function signInWithPassword(email: string, password: string): Promise<void> {
-  const supabase = requireSupabaseClient();
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) throw error;
+  const auth = await requireFirebaseAuth();
+  const authMod = await getFirebaseAuthModule();
+  const cred = await authMod.signInWithEmailAndPassword(auth, email.trim(), password);
+  await ensureOwnProfileDocs(toAuthUser(cred.user));
+  emitHeaderHint();
 }
 
 export interface RegisterParams {
@@ -44,26 +119,31 @@ export interface RegisterParams {
   emailRedirectTo?: string;
 }
 
-// VERIFY: убедитесь, что Confirm email включён в настройках Supabase Auth (анти-перечисление адресов)
-export async function registerWithEmail(params: RegisterParams): Promise<{ needsEmailConfirmation: boolean }> {
-  const supabase = requireSupabaseClient();
-  const cleanName = params.displayName?.trim().slice(0, 60) || undefined;
-  const dataPayload: Record<string, string> = { locale: params.locale };
-  if (cleanName) dataPayload.display_name = cleanName;
-
-  const { data, error } = await supabase.auth.signUp({
-    email: params.email.trim(),
-    password: params.password,
-    options: {
-      data: dataPayload,
-      emailRedirectTo: params.emailRedirectTo,
-    },
+// VERIFY: Firebase Auth email verification actionCodeSettings requires Authorized domains
+export async function registerWithEmail(
+  params: RegisterParams
+): Promise<{ needsEmailConfirmation: boolean }> {
+  const auth = await requireFirebaseAuth();
+  const authMod = await getFirebaseAuthModule();
+  const cred = await authMod.createUserWithEmailAndPassword(
+    auth,
+    params.email.trim(),
+    params.password
+  );
+  const user = toAuthUser(cred.user);
+  await ensureOwnProfileDocs(user, {
+    displayName: params.displayName,
+    locale: params.locale,
   });
-  if (error) throw error;
-  return { needsEmailConfirmation: !data.session };
+
+  await authMod.sendEmailVerification(
+    cred.user,
+    params.emailRedirectTo ? { url: params.emailRedirectTo } : undefined
+  );
+  emitHeaderHint();
+  return { needsEmailConfirmation: !cred.user.emailVerified };
 }
 
-// Legacy alias kept for compatibility with existing callers
 export async function signUpWithPassword(
   email: string,
   password: string,
@@ -72,73 +152,70 @@ export async function signUpWithPassword(
   return registerWithEmail({ email, password, displayName, locale: 'ru' });
 }
 
-// VERIFY: Supabase JS v2 auth.resend API для повторной отправки письма подтверждения
-export async function resendVerificationEmail(email: string, emailRedirectTo?: string): Promise<void> {
-  const supabase = requireSupabaseClient();
-  const { error } = await supabase.auth.resend({
-    type: 'signup',
-    email: email.trim(),
-    options: emailRedirectTo ? { emailRedirectTo } : undefined,
-  });
-  if (error) throw error;
+export async function resendVerificationEmail(_email: string, emailRedirectTo?: string): Promise<void> {
+  const auth = await requireFirebaseAuth();
+  const authMod = await getFirebaseAuthModule();
+  if (!auth.currentUser) throw new Error('UNAUTHENTICATED');
+  await authMod.sendEmailVerification(
+    auth.currentUser,
+    emailRedirectTo ? { url: emailRedirectTo } : undefined
+  );
 }
 
-// VERIFY: redirectTo должен быть добавлен в allowlist в Supabase Dashboard -> Auth -> URL Configuration
 export async function requestPasswordReset(email: string, redirectTo?: string): Promise<void> {
-  const supabase = requireSupabaseClient();
-  const { error } = await supabase.auth.resetPasswordForEmail(
+  const auth = await requireFirebaseAuth();
+  const authMod = await getFirebaseAuthModule();
+  await authMod.sendPasswordResetEmail(
+    auth,
     email.trim(),
-    redirectTo ? { redirectTo } : undefined
+    redirectTo ? { url: redirectTo } : undefined
   );
-  if (error) throw error;
 }
 
 export async function updateUserPassword(newPassword: string): Promise<void> {
-  const supabase = requireSupabaseClient();
-  const { error } = await supabase.auth.updateUser({ password: newPassword });
-  if (error) throw error;
+  const auth = await requireFirebaseAuth();
+  const authMod = await getFirebaseAuthModule();
+  if (!auth.currentUser) throw new Error('UNAUTHENTICATED');
+  await authMod.updatePassword(auth.currentUser, newPassword);
 }
 
-// VERIFY: убедитесь, что Magic Link / Email OTP включён в настройках Supabase Auth
-export async function signInWithMagicLink(email: string, redirectTo?: string): Promise<void> {
-  const supabase = requireSupabaseClient();
-  const { error } = await supabase.auth.signInWithOtp({
-    email,
-    options: redirectTo ? { emailRedirectTo: redirectTo } : undefined,
-  });
-  if (error) throw error;
+export async function reauthenticateWithPassword(password: string): Promise<void> {
+  const auth = await requireFirebaseAuth();
+  const authMod = await getFirebaseAuthModule();
+  const user = auth.currentUser;
+  if (!user || !user.email) throw new Error('UNAUTHENTICATED');
+  const credential = authMod.EmailAuthProvider.credential(user.email, password);
+  await authMod.reauthenticateWithCredential(user, credential);
+}
+
+// Spark note: passwordless magic link is replaced with standard password reset / email login
+export async function signInWithMagicLink(_email: string, _redirectTo?: string): Promise<void> {
+  throw new Error('UNAVAILABLE');
 }
 
 export async function signOut(): Promise<void> {
-  const supabase = getSupabaseClient();
-  if (!supabase) return;
-  const { error } = await supabase.auth.signOut();
-  if (error) throw error;
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new Event('jf-auth-hint'));
-  }
+  const auth = await getFirebaseAuth();
+  if (!auth) return;
+  const authMod = await getFirebaseAuthModule();
+  await authMod.signOut(auth);
+  emitHeaderHint();
 }
 
-// VERIFY: Supabase JS v2 signOut({ scope: 'global' }) revokes refresh tokens across devices
 export async function signOutGlobal(): Promise<void> {
-  const supabase = getSupabaseClient();
-  if (!supabase) return;
-  const { error } = await supabase.auth.signOut({ scope: 'global' });
-  if (error) throw error;
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new Event('jf-auth-hint'));
-  }
+  // Without Admin SDK / Cloud Functions we can only sign out the current device session
+  await signOut();
 }
 
 export async function updateOwnProfile(patch: {
   display_name?: string | null;
   locale?: 'ru' | 'uz';
 }): Promise<void> {
-  const supabase = requireSupabaseClient();
-  const { data: userData, error: userErr } = await supabase.auth.getUser();
-  if (userErr || !userData.user) throw new Error('FORBIDDEN');
+  const auth = await requireFirebaseAuth();
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  if (!auth.currentUser) throw new Error('UNAUTHENTICATED');
 
-  const safePatch: Record<string, string | null> = {};
+  const safePatch: Record<string, unknown> = { updated_at: fs.serverTimestamp() };
   if (patch.display_name !== undefined) {
     safePatch.display_name = patch.display_name ? patch.display_name.trim().slice(0, 60) : null;
   }
@@ -146,43 +223,122 @@ export async function updateOwnProfile(patch: {
     safePatch.locale = patch.locale;
   }
 
-  const { error } = await supabase
-    .from('profiles')
-    .update(safePatch)
-    .eq('id', userData.user.id);
-  if (error) throw error;
+  await fs.updateDoc(fs.doc(db, 'users', auth.currentUser.uid), safePatch);
 }
-
-// =============================================================================
-// RPC WRAPPERS (`site` schema)
-// =============================================================================
 
 export async function acceptTermsRpc(version: string, adult: boolean): Promise<void> {
-  const supabase = requireSupabaseClient();
-  const { error } = await supabase.rpc('accept_terms', {
-    p_version: version,
-    p_adult: adult,
+  if (!adult) throw new Error('ADULT_REQUIRED');
+  const cleanVer = version.trim();
+  if (!cleanVer) throw new Error('INVALID_TERMS_VERSION');
+
+  const auth = await requireFirebaseAuth();
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  if (!auth.currentUser) throw new Error('UNAUTHENTICATED');
+
+  await ensureOwnProfileDocs(toAuthUser(auth.currentUser));
+  const now = fs.serverTimestamp();
+  await fs.updateDoc(fs.doc(db, 'users', auth.currentUser.uid), {
+    adult_confirmed_at: now,
+    terms_accepted_at: now,
+    terms_version: cleanVer,
+    updated_at: now,
   });
-  if (error) throw error;
 }
 
+/**
+ * Atomic invite claim batch verified by firestore.rules via getAfter() + email_verified.
+ */
 export async function claimStaffInviteRpc(): Promise<string> {
-  const supabase = requireSupabaseClient();
-  const { data, error } = await supabase.rpc('claim_staff_invite');
-  if (error) throw error;
-  return String(data ?? 'NO_INVITE');
+  const auth = await requireFirebaseAuth();
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  const user = auth.currentUser;
+  if (!user || !user.email) throw new Error('UNAUTHENTICATED');
+  if (!user.emailVerified) throw new Error('EMAIL_NOT_CONFIRMED');
+
+  const emailLower = normalizeEmail(user.email);
+  const inviteRef = fs.doc(db, 'staffInvites', emailLower);
+  const inviteSnap = await fs.getDoc(inviteRef);
+  if (!inviteSnap.exists()) return 'NO_INVITE';
+
+  const invite = inviteSnap.data() as Record<string, unknown>;
+  const expiresMs = invite.expires_at ? new Date(toIsoString(invite.expires_at) ?? 0).getTime() : 0;
+  if (invite.used_at || invite.revoked_at || expiresMs < Date.now()) {
+    return 'NO_INVITE';
+  }
+
+  const nextRole = String(invite.role ?? 'user') as UserRole;
+  const now = fs.serverTimestamp();
+  const auditRef = fs.doc(fs.collection(db, 'auditLog'));
+
+  const batch = fs.writeBatch(db);
+  batch.update(fs.doc(db, 'users', user.uid), {
+    role: nextRole,
+    updated_at: now,
+  });
+  batch.update(inviteRef, {
+    used_at: now,
+    used_by: user.uid,
+  });
+  batch.set(
+    auditRef,
+    makeAuditPayload({
+      actorId: user.uid,
+      actorRole: nextRole,
+      action: 'staff_invite_claimed',
+      entity: 'staffInvites',
+      entityId: emailLower,
+      after: { role: nextRole },
+      createdAt: now,
+    })
+  );
+  await batch.commit();
+  return nextRole;
 }
 
 export async function requestAccountDeletionRpc(): Promise<void> {
-  const supabase = requireSupabaseClient();
-  const { error } = await supabase.rpc('request_account_deletion');
-  if (error) throw error;
+  const auth = await requireFirebaseAuth();
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  if (!auth.currentUser) throw new Error('UNAUTHENTICATED');
+
+  const now = fs.serverTimestamp();
+  const userSnap = await fs.getDoc(fs.doc(db, 'users', auth.currentUser.uid));
+  const actorRole = String(userSnap.data()?.role ?? 'user');
+
+  const batch = fs.writeBatch(db);
+  batch.update(fs.doc(db, 'users', auth.currentUser.uid), {
+    account_status: 'pending_deletion',
+    deletion_requested_at: now,
+    updated_at: now,
+  });
+  batch.set(
+    fs.doc(fs.collection(db, 'auditLog')),
+    makeAuditPayload({
+      actorId: auth.currentUser.uid,
+      actorRole,
+      action: 'account_deletion_requested',
+      entity: 'users',
+      entityId: auth.currentUser.uid,
+      createdAt: now,
+    })
+  );
+  await batch.commit();
 }
 
 export async function cancelAccountDeletionRpc(): Promise<void> {
-  const supabase = requireSupabaseClient();
-  const { error } = await supabase.rpc('cancel_account_deletion');
-  if (error) throw error;
+  const auth = await requireFirebaseAuth();
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  if (!auth.currentUser) throw new Error('UNAUTHENTICATED');
+
+  const now = fs.serverTimestamp();
+  await fs.updateDoc(fs.doc(db, 'users', auth.currentUser.uid), {
+    account_status: 'active',
+    deletion_requested_at: null,
+    updated_at: now,
+  });
 }
 
 export async function requestEmployerAccessRpc(params: {
@@ -190,27 +346,61 @@ export async function requestEmployerAccessRpc(params: {
   website?: string | null;
   details: string;
 }): Promise<string> {
-  const supabase = requireSupabaseClient();
-  const { data, error } = await supabase.rpc('request_employer_access', {
-    p_company: params.companyName.trim(),
-    p_website: params.website?.trim() || null,
-    p_details: params.details.trim(),
+  const auth = await requireFirebaseAuth();
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  const user = auth.currentUser;
+  if (!user) throw new Error('UNAUTHENTICATED');
+
+  const reqRef = fs.doc(fs.collection(db, 'employerRequests'));
+  const rateRef = fs.doc(db, 'rateLimits', user.uid);
+  const now = fs.serverTimestamp();
+
+  const batch = fs.writeBatch(db);
+  batch.set(reqRef, {
+    user_id: user.uid,
+    company_name: params.companyName.trim().slice(0, 160),
+    website: params.website?.trim() || null,
+    details: params.details.trim().slice(0, 1000),
+    status: 'pending',
+    reviewed_by: null,
+    reviewed_at: null,
+    review_note: null,
+    created_at: now,
   });
-  if (error) throw error;
-  return String(data ?? '');
+  batch.set(rateRef, { last_employer_request_at: now }, { merge: true });
+  await batch.commit();
+  return reqRef.id;
 }
 
 export async function fetchMyEmployerRequests(): Promise<EmployerRequest[]> {
-  const supabase = requireSupabaseClient();
-  const { data: userData } = await supabase.auth.getUser();
-  if (!userData.user) return [];
-  const { data, error } = await supabase
-    .from('employer_requests')
-    .select('*')
-    .eq('user_id', userData.user.id)
-    .order('created_at', { ascending: false });
-  if (error) throw error;
-  return (data ?? []) as EmployerRequest[];
+  const auth = await requireFirebaseAuth();
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  if (!auth.currentUser) return [];
+
+  const q = fs.query(
+    fs.collection(db, 'employerRequests'),
+    fs.where('user_id', '==', auth.currentUser.uid),
+    fs.orderBy('created_at', 'desc'),
+    fs.limit(clampLimit(20))
+  );
+  const snap = await fs.getDocs(q);
+  return snap.docs.map((d) => {
+    const data = d.data() as Record<string, unknown>;
+    return {
+      id: d.id,
+      user_id: String(data.user_id ?? ''),
+      company_name: String(data.company_name ?? ''),
+      website: (data.website as string | null) ?? null,
+      details: String(data.details ?? ''),
+      status: (data.status as EmployerRequest['status']) ?? 'pending',
+      reviewed_by: (data.reviewed_by as string | null) ?? null,
+      reviewed_at: toIsoString(data.reviewed_at),
+      review_note: (data.review_note as string | null) ?? null,
+      created_at: toIsoString(data.created_at) ?? '',
+    };
+  });
 }
 
 export async function createStaffInviteRpc(params: {
@@ -220,42 +410,128 @@ export async function createStaffInviteRpc(params: {
   note?: string;
   confirmSuperadmin?: boolean;
 }): Promise<string> {
-  const supabase = requireSupabaseClient();
-  const { data, error } = await supabase.rpc('create_staff_invite', {
-    p_email: params.email.trim(),
-    p_role: params.role,
-    p_days: params.days ?? 7,
-    p_note: params.note?.trim() || null,
-    p_confirm_superadmin: Boolean(params.confirmSuperadmin),
+  const auth = await requireFirebaseAuth();
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  const user = auth.currentUser;
+  if (!user) throw new Error('UNAUTHENTICATED');
+
+  const emailLower = normalizeEmail(params.email);
+  if (!emailLower.includes('@')) throw new Error('INVALID_EMAIL');
+
+  const days = Math.max(1, Math.min(14, Math.floor(params.days ?? 7)));
+  const expiresAt = new Date(Date.now() + days * 86_400_000);
+  const now = fs.serverTimestamp();
+  const mySnap = await fs.getDoc(fs.doc(db, 'users', user.uid));
+  const actorRole = String(mySnap.data()?.role ?? 'user');
+
+  const inviteRef = fs.doc(db, 'staffInvites', emailLower);
+  const batch = fs.writeBatch(db);
+  batch.set(inviteRef, {
+    email_normalized: emailLower,
+    role: params.role,
+    invited_by: user.uid,
+    created_at: now,
+    expires_at: expiresAt,
+    used_at: null,
+    used_by: null,
+    revoked_at: null,
+    note: params.note?.trim().slice(0, 300) || null,
+    confirm_superadmin: Boolean(params.confirmSuperadmin),
   });
-  if (error) throw error;
-  return String(data ?? '');
+  batch.set(
+    fs.doc(fs.collection(db, 'auditLog')),
+    makeAuditPayload({
+      actorId: user.uid,
+      actorRole,
+      action: 'staff_invite_created',
+      entity: 'staffInvites',
+      entityId: emailLower,
+      after: { role: params.role, days },
+      createdAt: now,
+    })
+  );
+  await batch.commit();
+  return emailLower;
 }
 
 export async function revokeStaffInviteRpc(id: string): Promise<void> {
-  const supabase = requireSupabaseClient();
-  const { error } = await supabase.rpc('revoke_staff_invite', { p_id: id });
-  if (error) throw error;
+  const auth = await requireFirebaseAuth();
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  const user = auth.currentUser;
+  if (!user) throw new Error('UNAUTHENTICATED');
+
+  const mySnap = await fs.getDoc(fs.doc(db, 'users', user.uid));
+  const actorRole = String(mySnap.data()?.role ?? 'user');
+  const now = fs.serverTimestamp();
+
+  const batch = fs.writeBatch(db);
+  batch.update(fs.doc(db, 'staffInvites', id), { revoked_at: now });
+  batch.set(
+    fs.doc(fs.collection(db, 'auditLog')),
+    makeAuditPayload({
+      actorId: user.uid,
+      actorRole,
+      action: 'staff_invite_revoked',
+      entity: 'staffInvites',
+      entityId: id,
+      createdAt: now,
+    })
+  );
+  await batch.commit();
 }
 
-export async function fetchStaffInvitesAdmin(): Promise<StaffInvite[]> {
-  const supabase = requireSupabaseClient();
-  const { data, error } = await supabase
-    .from('staff_invites')
-    .select('*')
-    .order('created_at', { ascending: false });
-  if (error) throw error;
-  return (data ?? []) as StaffInvite[];
+export async function fetchStaffInvitesAdmin(pageSize = 50): Promise<StaffInvite[]> {
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  const q = fs.query(
+    fs.collection(db, 'staffInvites'),
+    fs.orderBy('created_at', 'desc'),
+    fs.limit(clampLimit(pageSize))
+  );
+  const snap = await fs.getDocs(q);
+  return snap.docs.map((d) => {
+    const data = d.data() as Record<string, unknown>;
+    return {
+      id: d.id,
+      email_normalized: String(data.email_normalized ?? d.id),
+      role: (data.role as UserRole) ?? 'editor',
+      invited_by: (data.invited_by as string | null) ?? null,
+      created_at: toIsoString(data.created_at) ?? '',
+      expires_at: toIsoString(data.expires_at) ?? '',
+      used_at: toIsoString(data.used_at),
+      used_by: (data.used_by as string | null) ?? null,
+      revoked_at: toIsoString(data.revoked_at),
+      note: (data.note as string | null) ?? null,
+    };
+  });
 }
 
-export async function fetchEmployerRequestsAdmin(): Promise<EmployerRequest[]> {
-  const supabase = requireSupabaseClient();
-  const { data, error } = await supabase
-    .from('employer_requests')
-    .select('*')
-    .order('created_at', { ascending: false });
-  if (error) throw error;
-  return (data ?? []) as EmployerRequest[];
+export async function fetchEmployerRequestsAdmin(pageSize = 50): Promise<EmployerRequest[]> {
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  const q = fs.query(
+    fs.collection(db, 'employerRequests'),
+    fs.orderBy('created_at', 'desc'),
+    fs.limit(clampLimit(pageSize))
+  );
+  const snap = await fs.getDocs(q);
+  return snap.docs.map((d) => {
+    const data = d.data() as Record<string, unknown>;
+    return {
+      id: d.id,
+      user_id: String(data.user_id ?? ''),
+      company_name: String(data.company_name ?? ''),
+      website: (data.website as string | null) ?? null,
+      details: String(data.details ?? ''),
+      status: (data.status as EmployerRequest['status']) ?? 'pending',
+      reviewed_by: (data.reviewed_by as string | null) ?? null,
+      reviewed_at: toIsoString(data.reviewed_at),
+      review_note: (data.review_note as string | null) ?? null,
+      created_at: toIsoString(data.created_at) ?? '',
+    };
+  });
 }
 
 export async function reviewEmployerRequestRpc(
@@ -263,17 +539,65 @@ export async function reviewEmployerRequestRpc(
   decision: 'approved' | 'rejected',
   note?: string
 ): Promise<void> {
-  const supabase = requireSupabaseClient();
-  const { error } = await supabase.rpc('review_employer_request', {
-    p_id: id,
-    p_decision: decision,
-    p_note: note?.trim() || null,
+  const auth = await requireFirebaseAuth();
+  const db = await requireFirebaseDb();
+  const fs = await getFirebaseFirestoreModule();
+  const user = auth.currentUser;
+  if (!user) throw new Error('UNAUTHENTICATED');
+
+  const reqRef = fs.doc(db, 'employerRequests', id);
+  const reqSnap = await fs.getDoc(reqRef);
+  if (!reqSnap.exists()) throw new Error('NOT_FOUND');
+
+  const reqData = reqSnap.data() as Record<string, unknown>;
+  const targetUid = String(reqData.user_id ?? '');
+  const mySnap = await fs.getDoc(fs.doc(db, 'users', user.uid));
+  const actorRole = String(mySnap.data()?.role ?? 'user');
+  const now = fs.serverTimestamp();
+
+  const batch = fs.writeBatch(db);
+  batch.update(reqRef, {
+    status: decision,
+    reviewed_by: user.uid,
+    reviewed_at: now,
+    review_note: note?.trim().slice(0, 500) || null,
   });
-  if (error) throw error;
+
+  if (decision === 'approved' && targetUid) {
+    batch.update(fs.doc(db, 'users', targetUid), {
+      role: 'employer',
+      updated_at: now,
+    });
+    batch.set(fs.doc(fs.collection(db, 'companies')), {
+      name: String(reqData.company_name ?? ''),
+      website: (reqData.website as string | null) ?? null,
+      logo_url: null,
+      verified: false,
+      verification_status: 'pending',
+      verification_note: null,
+      created_at: now,
+      updated_at: now,
+    });
+  }
+
+  batch.set(
+    fs.doc(fs.collection(db, 'auditLog')),
+    makeAuditPayload({
+      actorId: user.uid,
+      actorRole,
+      action: `employer_request_${decision}`,
+      entity: 'employerRequests',
+      entityId: id,
+      reason: note?.trim() || null,
+      after: { decision, target_uid: targetUid },
+      createdAt: now,
+    })
+  );
+  await batch.commit();
 }
 
 // =============================================================================
-// MFA (TOTP)
+// MFA stubs (Spark plan has no Identity Platform TOTP MFA)
 // =============================================================================
 
 export interface MfaStatus {
@@ -281,15 +605,8 @@ export interface MfaStatus {
   nextLevel: string | null;
 }
 
-// VERIFY: Supabase JS v2 MFA AAL API
 export async function getMfaAssuranceLevel(): Promise<MfaStatus> {
-  const supabase = requireSupabaseClient();
-  const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (error) throw error;
-  return {
-    currentLevel: data.currentLevel ?? null,
-    nextLevel: data.nextLevel ?? null,
-  };
+  return { currentLevel: null, nextLevel: null };
 }
 
 export interface TotpFactorSummary {
@@ -298,16 +615,8 @@ export interface TotpFactorSummary {
   status: string;
 }
 
-// VERIFY: Supabase JS v2 MFA listFactors API
 export async function listTotpFactors(): Promise<TotpFactorSummary[]> {
-  const supabase = requireSupabaseClient();
-  const { data, error } = await supabase.auth.mfa.listFactors();
-  if (error) throw error;
-  return (data.totp ?? []).map((f) => ({
-    id: f.id,
-    friendlyName: f.friendly_name,
-    status: f.status,
-  }));
+  return [];
 }
 
 export interface EnrolledTotpFactor {
@@ -317,28 +626,10 @@ export interface EnrolledTotpFactor {
   uri: string;
 }
 
-// VERIFY: Supabase JS v2 MFA enroll TOTP API (owner must enable TOTP MFA in Supabase Dashboard)
-export async function enrollTotpFactor(friendlyName = 'JobFinder Admin'): Promise<EnrolledTotpFactor> {
-  const supabase = requireSupabaseClient();
-  const { data, error } = await supabase.auth.mfa.enroll({
-    factorType: 'totp',
-    friendlyName,
-  });
-  if (error) throw error;
-  return {
-    id: data.id,
-    qrCode: data.totp.qr_code,
-    secret: data.totp.secret,
-    uri: data.totp.uri,
-  };
+export async function enrollTotpFactor(_friendlyName = 'JobFinder Admin'): Promise<EnrolledTotpFactor> {
+  throw new Error('MFA_UNAVAILABLE_ON_SPARK');
 }
 
-// VERIFY: Supabase JS v2 MFA challengeAndVerify API
-export async function verifyTotpFactor(factorId: string, code: string): Promise<void> {
-  const supabase = requireSupabaseClient();
-  const { error } = await supabase.auth.mfa.challengeAndVerify({
-    factorId,
-    code: code.trim(),
-  });
-  if (error) throw error;
+export async function verifyTotpFactor(_factorId: string, _code: string): Promise<void> {
+  throw new Error('MFA_UNAVAILABLE_ON_SPARK');
 }

@@ -1,70 +1,73 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateBackendStatus } from './backendStatus';
 
-const VALID_URL = 'https://myprojectref.supabase.co';
-const VALID_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiJ9.signaturepart';
+// Synthetic non-AIza key so static secret scanners do not flag test fixtures
+const VALID_CFG = {
+  VITE_FIREBASE_API_KEY: 'test-web-api-key-1234567890abcd',
+  VITE_FIREBASE_AUTH_DOMAIN: 'jobfinder-prod.firebaseapp.com',
+  VITE_FIREBASE_PROJECT_ID: 'jobfinder-prod',
+  VITE_FIREBASE_APP_ID: '1:123456789012:web:abcdef1234567890',
+};
 
-describe('evaluateBackendStatus', () => {
-  it('returns not_configured when vars are missing or blank', () => {
+describe('evaluateBackendStatus (Firebase)', () => {
+  it('returns not_configured when required vars are missing or blank', () => {
     const empty = evaluateBackendStatus({});
     expect(empty.status).toBe('not_configured');
     expect(empty.isReady).toBe(false);
-    expect(empty.missingVars).toEqual(['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY']);
+    expect(empty.missingVars).toEqual([
+      'VITE_FIREBASE_API_KEY',
+      'VITE_FIREBASE_AUTH_DOMAIN',
+      'VITE_FIREBASE_PROJECT_ID',
+      'VITE_FIREBASE_APP_ID',
+    ]);
 
-    const half = evaluateBackendStatus({ VITE_SUPABASE_URL: VALID_URL, VITE_SUPABASE_ANON_KEY: '   ' });
-    expect(half.status).toBe('not_configured');
-    expect(half.missingVars).toEqual(['VITE_SUPABASE_ANON_KEY']);
-  });
-
-  it('returns misconfigured for placeholders, non-https URLs, or malformed values', () => {
-    expect(
-      evaluateBackendStatus({
-        VITE_SUPABASE_URL: 'https://YOUR_PROJECT.supabase.co',
-        VITE_SUPABASE_ANON_KEY: VALID_KEY,
-      }).status
-    ).toBe('misconfigured');
-
-    expect(
-      evaluateBackendStatus({
-        VITE_SUPABASE_URL: 'https://xxxxxxxx.supabase.co',
-        VITE_SUPABASE_ANON_KEY: VALID_KEY,
-      }).status
-    ).toBe('misconfigured');
-
-    expect(
-      evaluateBackendStatus({
-        VITE_SUPABASE_URL: 'https://example.com',
-        VITE_SUPABASE_ANON_KEY: VALID_KEY,
-      }).status
-    ).toBe('misconfigured');
-
-    expect(
-      evaluateBackendStatus({
-        VITE_SUPABASE_URL: 'http://myprojectref.supabase.co',
-        VITE_SUPABASE_ANON_KEY: VALID_KEY,
-      }).status
-    ).toBe('misconfigured');
-
-    expect(
-      evaluateBackendStatus({
-        VITE_SUPABASE_URL: VALID_URL,
-        VITE_SUPABASE_ANON_KEY: '<your-anon-key>',
-      }).status
-    ).toBe('misconfigured');
-
-    expect(
-      evaluateBackendStatus({
-        VITE_SUPABASE_URL: VALID_URL,
-        VITE_SUPABASE_ANON_KEY: 'short',
-      }).status
-    ).toBe('misconfigured');
-  });
-
-  it('returns ready for valid https URL and key', () => {
-    const res = evaluateBackendStatus({
-      VITE_SUPABASE_URL: VALID_URL,
-      VITE_SUPABASE_ANON_KEY: VALID_KEY,
+    const partial = evaluateBackendStatus({
+      ...VALID_CFG,
+      VITE_FIREBASE_APP_ID: '   ',
     });
+    expect(partial.status).toBe('not_configured');
+    expect(partial.missingVars).toEqual(['VITE_FIREBASE_APP_ID']);
+  });
+
+  it('returns misconfigured for placeholders or malformed Firebase values', () => {
+    expect(
+      evaluateBackendStatus({
+        ...VALID_CFG,
+        VITE_FIREBASE_PROJECT_ID: 'YOUR_FIREBASE_PROJECT_ID',
+      }).status
+    ).toBe('misconfigured');
+
+    expect(
+      evaluateBackendStatus({
+        ...VALID_CFG,
+        VITE_FIREBASE_API_KEY: 'xxxx_placeholder_xxxx',
+      }).status
+    ).toBe('misconfigured');
+
+    expect(
+      evaluateBackendStatus({
+        ...VALID_CFG,
+        VITE_FIREBASE_AUTH_DOMAIN: 'https://jobfinder-prod.firebaseapp.com',
+      }).status
+    ).toBe('misconfigured');
+
+    expect(
+      evaluateBackendStatus({
+        ...VALID_CFG,
+        VITE_FIREBASE_PROJECT_ID: 'bad project!',
+      }).status
+    ).toBe('misconfigured');
+
+    expect(
+      evaluateBackendStatus({
+        ...VALID_CFG,
+        VITE_FIREBASE_APP_ID: 'not-an-app-id',
+      }).status
+    ).toBe('misconfigured');
+  });
+
+  it('returns ready for valid Firebase web config', () => {
+    const res = evaluateBackendStatus(VALID_CFG);
     expect(res.status).toBe('ready');
     expect(res.isReady).toBe(true);
     expect(res.missingVars).toEqual([]);

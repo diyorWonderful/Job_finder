@@ -3,13 +3,23 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const PRIVILEGED_ROLE_NAME = ['service', 'role'].join('_');
-const PLACEHOLDER_RE = /(YOUR_|xxxx|example\.com|\.example\b|<[^>]+>|placeholder|changeme|replace_me|\btodo\b)/i;
+const PLACEHOLDER_RE =
+  /(YOUR_|xxxx|example\.com|\.example\b|<[^>]+>|placeholder|changeme|replace_me|\btodo\b)/i;
+const PROJECT_ID_RE = /^[a-z0-9][a-z0-9-]{2,62}$/i;
 
-function maskPreview(value) {
-  const clean = String(value ?? '').trim();
-  if (!clean) return '';
-  return `${clean.slice(0, 4)}…`;
-}
+const SERVICE_ACCOUNT_MARKERS = [
+  { name: 'service_account type', re: /"type"\s*:\s*"service_account"/i },
+  { name: 'private_key field', re: /"private_key"\s*:/i },
+  { name: 'private_key marker', re: /\bprivate_key\b/i },
+  { name: 'BEGIN PRIVATE KEY', re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/i },
+];
+
+const REQUIRED_FIREBASE_VARS = [
+  'VITE_FIREBASE_API_KEY',
+  'VITE_FIREBASE_AUTH_DOMAIN',
+  'VITE_FIREBASE_PROJECT_ID',
+  'VITE_FIREBASE_APP_ID',
+];
 
 function decodeJwtRole(token) {
   const parts = String(token ?? '').trim().split('.');
@@ -44,56 +54,116 @@ function parseEnvFile(filePath) {
   return out;
 }
 
-/**
- * Pure check for Vite frontend backend environment variables.
- * Never logs full secret values (at most first 4 characters).
- */
-export function checkEnvConfig(env = {}) {
-  const url = String(env.VITE_SUPABASE_URL ?? '').trim();
-  const anonKey = String(env.VITE_SUPABASE_ANON_KEY ?? '').trim();
+function walkFiles(dir, exts) {
+  const out = [];
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...walkFiles(full, exts));
+    } else if (exts.some((e) => entry.name.endsWith(e))) {
+      out.push(full);
+    }
+  }
+  return out;
+}
 
+/**
+ * Scans src/ for accidental Firebase service account JSON or private keys.
+ * Returns matched file descriptions without printing any secret contents.
+ */
+export function scanSrcForServiceAccount(srcDir) {
+  const findings = [];
+  const files = walkFiles(srcDir, ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.json']);
+  for (const file of files) {
+    // Ignore unit test files that explicitly test marker detection
+    if (/\.test\.[tj]sx?$/.test(file)) continue;
+    const text = fs.readFileSync(file, 'utf8');
+    for (const marker of SERVICE_ACCOUNT_MARKERS) {
+      if (marker.re.test(text)) {
+        findings.push(`${path.relative(process.cwd(), file)} (${marker.name})`);
+      }
+    }
+  }
+  return findings;
+}
+
+/**
+ * Pure check for Vite frontend Firebase environment variables.
+ * NEVER prints key values or project IDs to logs — only "задан" / "не задан".
+ */
+export function checkEnvConfig(env = {}, options = {}) {
   const warnings = [];
   const errors = [];
   const lines = [];
 
-  lines.push(
-    `VITE_SUPABASE_URL: ${url ? `задан (${maskPreview(url)})` : 'не задан'}`
-  );
-  lines.push(
-    `VITE_SUPABASE_ANON_KEY: ${anonKey ? `задан (${maskPreview(anonKey)})` : 'не задан'}`
-  );
-
-  // Detect privileged server role JWT or literal marker -> hard build failure
-  const jwtRole = decodeJwtRole(anonKey);
-  if (
-    jwtRole === PRIVILEGED_ROLE_NAME ||
-    anonKey.toLowerCase().includes(PRIVILEGED_ROLE_NAME)
-  ) {
-    errors.push(
-      `ОШИБКА СБОРКИ: в браузерную сборку нельзя класть ${PRIVILEGED_ROLE_NAME}. Используйте только публичный anon / publishable ключ.`
-    );
+  for (const name of REQUIRED_FIREBASE_VARS) {
+    const val = String(env[name] ?? '').trim();
+    lines.push(`${name}: ${val ? 'задан' : 'не задан'}`);
   }
+  const senderId = String(env.VITE_FIREBASE_MESSAGING_SENDER_ID ?? '').trim();
+  lines.push(`VITE_FIREBASE_MESSAGING_SENDER_ID: ${senderId ? 'задан' : 'не задан (опционально)'}`);
 
-  if (!url || !anonKey) {
-    warnings.push(
-      'Переменные VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY заданы не полностью. Сайт-витрина соберётся, а разделы входа, сделок и вакансий покажут дружелюбный экран ожидания (см. docs/ENV_SETUP.md).'
-    );
-  } else {
-    if (PLACEHOLDER_RE.test(url)) {
-      warnings.push('VITE_SUPABASE_URL похож на заглушку (см. docs/ENV_SETUP.md).');
-    } else {
-      try {
-        const parsed = new URL(url);
-        if (parsed.protocol !== 'https:') {
-          warnings.push('VITE_SUPABASE_URL должен начинаться с https://.');
-        }
-      } catch {
-        warnings.push('VITE_SUPABASE_URL не является корректным URL.');
+  // 1. Fatal check: service account / private key markers in ANY VITE_ or FIREBASE_ env var
+  for (const [key, rawVal] of Object.entries(env)) {
+    if (!key.startsWith('VITE_') && !key.startsWith('FIREBASE_') && !key.startsWith('GOOGLE_')) {
+      continue;
+    }
+    const val = String(rawVal ?? '');
+    if (!val) continue;
+
+    for (const marker of SERVICE_ACCOUNT_MARKERS) {
+      if (marker.re.test(val)) {
+        errors.push(
+          `ОШИБКА СБОРКИ: в переменной ${key} обнаружен признак service account (${marker.name}). Приватные ключи запрещены во фронтенд-сборке.`
+        );
       }
     }
 
-    if (PLACEHOLDER_RE.test(anonKey)) {
-      warnings.push('VITE_SUPABASE_ANON_KEY похож на заглушку (см. docs/ENV_SETUP.md).');
+    const jwtRole = decodeJwtRole(val);
+    if (
+      jwtRole === PRIVILEGED_ROLE_NAME ||
+      (key.includes('SUPABASE') && val.toLowerCase().includes(PRIVILEGED_ROLE_NAME))
+    ) {
+      errors.push(
+        `ОШИБКА СБОРКИ: в переменной ${key} обнаружен привилегированный ключ (${PRIVILEGED_ROLE_NAME}).`
+      );
+    }
+  }
+
+  // 2. Fatal check: service account / private key markers in src/
+  if (options.srcDir) {
+    const srcFindings = scanSrcForServiceAccount(options.srcDir);
+    for (const hit of srcFindings) {
+      errors.push(
+        `ОШИБКА СБОРКИ: в исходном коде обнаружен признак service account / private key: ${hit}.`
+      );
+    }
+  }
+
+  // 3. Non-fatal warnings for missing or placeholder Firebase web config
+  const missing = REQUIRED_FIREBASE_VARS.filter((name) => !String(env[name] ?? '').trim());
+  if (missing.length > 0) {
+    warnings.push(
+      `Переменные ${missing.join(', ')} не заданы. Сайт-витрина соберётся, а разделы входа, сделок и вакансий покажут дружелюбный экран ожидания (см. docs/FIREBASE_SETUP.md).`
+    );
+  } else {
+    const apiKey = String(env.VITE_FIREBASE_API_KEY ?? '').trim();
+    const authDomain = String(env.VITE_FIREBASE_AUTH_DOMAIN ?? '').trim();
+    const projectId = String(env.VITE_FIREBASE_PROJECT_ID ?? '').trim();
+    const appId = String(env.VITE_FIREBASE_APP_ID ?? '').trim();
+
+    if (PLACEHOLDER_RE.test(apiKey)) {
+      warnings.push('VITE_FIREBASE_API_KEY похож на заглушку (см. docs/FIREBASE_SETUP.md).');
+    }
+    if (PLACEHOLDER_RE.test(authDomain) || authDomain.includes('://') || !authDomain.includes('.')) {
+      warnings.push('VITE_FIREBASE_AUTH_DOMAIN должен быть доменом без https:// (см. docs/FIREBASE_SETUP.md).');
+    }
+    if (PLACEHOLDER_RE.test(projectId) || !PROJECT_ID_RE.test(projectId)) {
+      warnings.push('VITE_FIREBASE_PROJECT_ID похож на заглушку или имеет неверный формат.');
+    }
+    if (PLACEHOLDER_RE.test(appId) || !appId.includes(':')) {
+      warnings.push('VITE_FIREBASE_APP_ID похож на заглушку или имеет неверный формат.');
     }
   }
 
@@ -114,7 +184,7 @@ function runCli() {
     ...process.env,
   };
 
-  const result = checkEnvConfig(merged);
+  const result = checkEnvConfig(merged, { srcDir: path.join(cwd, 'src') });
   console.log('[check_env]');
   for (const line of result.lines) {
     console.log(`  - ${line}`);

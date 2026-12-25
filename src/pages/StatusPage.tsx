@@ -3,8 +3,8 @@ import { CheckCircle2, Info, XCircle } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { useAuthSession } from '../lib/authStore';
 import { getBackendStatus } from '../lib/backendStatus';
+import { getFirebaseDb, getFirebaseFirestoreModule } from '../lib/firebase';
 import { canAccessAdmin } from '../lib/roles';
-import { getSupabaseClient } from '../lib/supabase';
 import { useRouter } from '../utils/router';
 import { setDynamicMeta } from '../components/SeoHead';
 
@@ -12,29 +12,27 @@ type ProbeState =
   | 'checking'
   | 'not_configured'
   | 'ok'
-  | 'network_error'
-  | 'schema_not_exposed'
   | 'permission_denied'
-  | 'tables_missing'
+  | 'unavailable'
+  | 'resource_exhausted'
+  | 'network_error'
   | 'other_error';
 
 function classifyProbeError(err: unknown): ProbeState {
-  const e = err as { code?: unknown; message?: unknown; details?: unknown; hint?: unknown };
-  const code = String(e?.code ?? '').toUpperCase();
-  const text = `${String(e?.message ?? '')} ${String(e?.details ?? '')} ${String(e?.hint ?? '')}`;
+  const e = err as { code?: unknown; message?: unknown };
+  const code = String(e?.code ?? '').toLowerCase();
+  const text = String(e?.message ?? '').toLowerCase();
 
-  // VERIFY: PostgREST returns PGRST106 when requested schema is not in Exposed schemas
-  if (code === 'PGRST106' || /invalid schema|not exposed|schema must be one of/i.test(text)) {
-    return 'schema_not_exposed';
-  }
-  if (code === '42501' || /permission denied/i.test(text)) {
+  if (code === 'permission-denied' || /permission[_ ]denied|insufficient permissions/i.test(text)) {
     return 'permission_denied';
   }
-  // VERIFY: PostgREST returns PGRST205 (or Postgres 42P01) when target table does not exist
-  if (code === '42P01' || code === 'PGRST205' || /does not exist|could not find the table/i.test(text)) {
-    return 'tables_missing';
+  if (code === 'resource-exhausted' || /quota|resource[_ ]exhausted/i.test(text)) {
+    return 'resource_exhausted';
   }
-  if (/failed to fetch|networkerror|fetch failed|load failed|timeout/i.test(text)) {
+  if (code === 'unavailable' || /client is offline|unavailable/i.test(text)) {
+    return 'unavailable';
+  }
+  if (/failed to fetch|network|offline|timeout/i.test(text)) {
     return 'network_error';
   }
   return 'other_error';
@@ -42,13 +40,13 @@ function classifyProbeError(err: unknown): ProbeState {
 
 const DIAGNOSTIC_HINTS: Record<ProbeState, string> = {
   checking: 'Выполняется проверка подключения…',
-  not_configured: 'Задайте VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY на этапе сборки (см. docs/ENV_SETUP.md).',
-  ok: 'Подключение работает штатно, схема site доступна.',
-  network_error: 'Сеть недоступна или указан неверный адрес проекта. Проверьте соединение и пересоберите сайт.',
-  schema_not_exposed: 'Схема site не добавлена в Exposed schemas в настройках API проекта (PGRST106).',
-  permission_denied: 'Нет прав доступа / RLS отклонил чтение справочника categories (42501). Проверьте policies.sql.',
-  tables_missing: 'Таблицы схемы site не созданы (42P01 / PGRST205). Выполните schema.sql, functions.sql, policies.sql, auth.sql.',
-  other_error: 'Не удалось выполнить проверочный запрос. Проверьте логи API и настройки проекта.',
+  not_configured: 'Задайте VITE_FIREBASE_* на этапе сборки (см. docs/FIREBASE_SETUP.md).',
+  ok: 'Подключение работает штатно, публичный документ настроек доступен.',
+  permission_denied: 'Правила Firestore отклонили чтение siteSettings/public (permission-denied). Проверьте firestore.rules.',
+  unavailable: 'Сервис временно недоступен или клиент офлайн (unavailable).',
+  resource_exhausted: 'Превышена квота бесплатного тарифа Spark (resource-exhausted).',
+  network_error: 'Сеть недоступна или неверный домен проекта. Проверьте соединение и переменные сборки.',
+  other_error: 'Не удалось выполнить проверочный запрос. Проверьте правила и настройки проекта.',
 };
 
 export const StatusPage: React.FC = () => {
@@ -78,17 +76,17 @@ export const StatusPage: React.FC = () => {
     }
 
     let cancelled = false;
-    const supabase = getSupabaseClient();
-    if (!supabase) {
-      setProbe('not_configured');
-      return;
-    }
 
     void (async () => {
       try {
-        const { error } = await supabase.from('categories').select('id').limit(1);
-        if (cancelled) return;
-        setProbe(error ? classifyProbeError(error) : 'ok');
+        const db = await getFirebaseDb();
+        if (!db) {
+          if (!cancelled) setProbe('not_configured');
+          return;
+        }
+        const { doc, getDoc } = await getFirebaseFirestoreModule();
+        await getDoc(doc(db, 'siteSettings', 'public'));
+        if (!cancelled) setProbe('ok');
       } catch (err) {
         if (!cancelled) setProbe(classifyProbeError(err));
       }

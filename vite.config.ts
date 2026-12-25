@@ -24,6 +24,9 @@ export default defineConfig({
           if (id.includes('@supabase')) {
             return 'vendor-supabase';
           }
+          if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
+            return 'vendor-firebase';
+          }
           return undefined;
         },
       },

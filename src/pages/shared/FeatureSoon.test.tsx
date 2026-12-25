@@ -10,6 +10,8 @@ const FORBIDDEN_VISITOR_WORDS = [
   /база\s+данных/i,
   /базы\s+данных/i,
   /supabase/i,
+  /firebase/i,
+  /firestore/i,
   /vite_/i,
   /ключ/i,
   /раздел временно недоступен/i,

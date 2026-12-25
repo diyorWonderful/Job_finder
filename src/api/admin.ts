@@ -145,21 +145,29 @@ export async function upsertCompany(
   const cRef = payload.id ? fs.doc(db, 'companies', payload.id) : fs.doc(fs.collection(db, 'companies'));
 
   const batch = fs.writeBatch(db);
+  const publicFields = {
+    owner_id: payload.owner_id ?? user.uid,
+    name: payload.name,
+    website: payload.website,
+    logo_url: payload.logo_url,
+    verified: payload.verified,
+  };
   if (payload.id) {
-    const { id: _id, ...rest } = payload;
-    batch.update(cRef, { ...rest, updated_at: now });
+    batch.update(cRef, { ...publicFields, updated_at: now });
   } else {
-    batch.set(cRef, {
-      name: payload.name,
-      website: payload.website,
-      logo_url: payload.logo_url,
-      verified: payload.verified,
+    batch.set(cRef, { ...publicFields, created_at: now, updated_at: now });
+  }
+  batch.set(
+    fs.doc(db, 'companiesPrivate', cRef.id),
+    {
+      company_id: cRef.id,
       verification_status: payload.verification_status ?? 'none',
       verification_note: payload.verification_note ?? null,
-      created_at: now,
+      updated_by: user.uid,
       updated_at: now,
-    });
-  }
+    },
+    { merge: true }
+  );
   batch.set(
     fs.doc(fs.collection(db, 'auditLog')),
     makeAuditPayload({
@@ -239,6 +247,7 @@ export async function revealUserEmail(userId: string, reason: string): Promise<s
   const mySnap = await fs.getDoc(fs.doc(db, 'users', user.uid));
   const actorRole = String(mySnap.data()?.role ?? 'user');
   const reqId = buildReadRequestDocId(user.uid, 'user_email', userId);
+  const auditRef = fs.doc(fs.collection(db, 'auditLog'));
   const now = fs.serverTimestamp();
 
   const batch = fs.writeBatch(db);
@@ -248,15 +257,16 @@ export async function revealUserEmail(userId: string, reason: string): Promise<s
     target_id: userId,
     reason: trimmed.slice(0, 500),
     created_at: now,
+    audit_id: auditRef.id,
   });
   batch.set(
-    fs.doc(fs.collection(db, 'auditLog')),
+    auditRef,
     makeAuditPayload({
       actorId: user.uid,
       actorRole,
       action: 'user_email_reveal_requested',
-      entity: 'usersPrivate',
-      entityId: userId,
+      entity: 'readRequests',
+      entityId: reqId,
       reason: trimmed.slice(0, 500),
       createdAt: now,
     })
@@ -299,9 +309,9 @@ export async function updateUserRole(
     if (prevRole !== 'superadmin' && role === 'superadmin') nextCount += 1;
     if (nextCount < 1) throw new Error('LAST_SUPERADMIN');
 
-    tx.update(targetRef, { role, updated_at: now });
+    tx.update(targetRef, { role, updated_at: now, audit_id: auditRef.id });
     if (nextCount !== currentCount) {
-      tx.set(counterRef, { count: nextCount, updated_at: now }, { merge: true });
+      tx.set(counterRef, { count: nextCount, target_uid: id, updated_at: now }, { merge: true });
     }
     tx.set(
       auditRef,
@@ -339,6 +349,8 @@ export async function applySanctionRpc(
   const mySnap = await fs.getDoc(fs.doc(db, 'users', user.uid));
   const actorRole = String(mySnap.data()?.role ?? 'user');
   const sRef = fs.doc(fs.collection(db, 'sanctions'));
+  const sAuditRef = fs.doc(fs.collection(db, 'auditLog'));
+  const uAuditRef = fs.doc(fs.collection(db, 'auditLog'));
   const now = fs.serverTimestamp();
   const expDate = isoToDate(expiresAt);
 
@@ -353,19 +365,14 @@ export async function applySanctionRpc(
     lift_reason: null,
     appeal_note: null,
     created_by: user.uid,
+    created_by_role: actorRole,
     report_id: reportId ?? null,
     created_at: now,
+    updated_at: now,
+    audit_id: sAuditRef.id,
   });
-  if (kind === 'ban' || kind === 'temp_ban') {
-    batch.update(fs.doc(db, 'users', userId), {
-      banned: true,
-      banned_until: kind === 'temp_ban' ? expDate : null,
-      ban_reason: trimmed.slice(0, 500),
-      updated_at: now,
-    });
-  }
   batch.set(
-    fs.doc(fs.collection(db, 'auditLog')),
+    sAuditRef,
     makeAuditPayload({
       actorId: user.uid,
       actorRole,
@@ -377,6 +384,28 @@ export async function applySanctionRpc(
       createdAt: now,
     })
   );
+  if (kind === 'ban' || kind === 'temp_ban') {
+    batch.update(fs.doc(db, 'users', userId), {
+      banned: true,
+      banned_until: kind === 'temp_ban' ? expDate : null,
+      ban_reason: trimmed.slice(0, 500),
+      updated_at: now,
+      audit_id: uAuditRef.id,
+    });
+    batch.set(
+      uAuditRef,
+      makeAuditPayload({
+        actorId: user.uid,
+        actorRole,
+        action: 'user_banned',
+        entity: 'users',
+        entityId: userId,
+        reason: trimmed.slice(0, 500),
+        after: { kind },
+        createdAt: now,
+      })
+    );
+  }
   await batch.commit();
   return sRef.id;
 }
@@ -399,22 +428,17 @@ export async function liftSanctionRpc(sanctionId: string, reason: string): Promi
   const actorRole = String(mySnap.data()?.role ?? 'user');
   const now = fs.serverTimestamp();
 
+  const sAuditRef = fs.doc(fs.collection(db, 'auditLog'));
+  const uAuditRef = fs.doc(fs.collection(db, 'auditLog'));
   const batch = fs.writeBatch(db);
   batch.update(sRef, {
     lifted_at: now,
     lifted_by: user.uid,
-    lift_reason: trimmed.slice(0, 500),
+    updated_at: now,
+    audit_id: sAuditRef.id,
   });
-  if (targetUid) {
-    batch.update(fs.doc(db, 'users', targetUid), {
-      banned: false,
-      banned_until: null,
-      ban_reason: null,
-      updated_at: now,
-    });
-  }
   batch.set(
-    fs.doc(fs.collection(db, 'auditLog')),
+    sAuditRef,
     makeAuditPayload({
       actorId: user.uid,
       actorRole,
@@ -425,6 +449,27 @@ export async function liftSanctionRpc(sanctionId: string, reason: string): Promi
       createdAt: now,
     })
   );
+  if (targetUid) {
+    batch.update(fs.doc(db, 'users', targetUid), {
+      banned: false,
+      banned_until: null,
+      ban_reason: null,
+      updated_at: now,
+      audit_id: uAuditRef.id,
+    });
+    batch.set(
+      uAuditRef,
+      makeAuditPayload({
+        actorId: user.uid,
+        actorRole,
+        action: 'user_unbanned',
+        entity: 'users',
+        entityId: targetUid,
+        reason: trimmed.slice(0, 500),
+        createdAt: now,
+      })
+    );
+  }
   await batch.commit();
 }
 
@@ -591,8 +636,13 @@ export async function upsertSiteSetting(key: string, value: unknown): Promise<vo
   const actorRole = String(mySnap.data()?.role ?? 'user');
   const now = fs.serverTimestamp();
 
+  const auditRef = fs.doc(fs.collection(db, 'auditLog'));
   const batch = fs.writeBatch(db);
-  batch.set(settingRef, { value, updated_by: user.uid, updated_at: now }, { merge: true });
+  batch.set(
+    settingRef,
+    { value, updated_by: user.uid, updated_at: now, audit_id: auditRef.id },
+    { merge: true }
+  );
   batch.set(fs.doc(fs.collection(db, 'siteSettingsHistory')), {
     key,
     before_value: prevSnap.exists() ? prevSnap.data()?.value ?? null : null,
@@ -601,7 +651,7 @@ export async function upsertSiteSetting(key: string, value: unknown): Promise<vo
     created_at: now,
   });
   batch.set(
-    fs.doc(fs.collection(db, 'auditLog')),
+    auditRef,
     makeAuditPayload({
       actorId: user.uid,
       actorRole,

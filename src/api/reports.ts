@@ -46,10 +46,6 @@ export async function submitReport(payload: {
     reason: payload.reason,
     details: payload.details.trim().slice(0, 500) || null,
     status: 'open' as ReportStatus,
-    severity: 'normal',
-    resolution: null,
-    resolved_by: null,
-    resolved_at: null,
     created_at: now,
     updated_at: now,
   };

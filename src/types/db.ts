@@ -9,7 +9,7 @@ export type UserRole =
 export type VerificationStatus = 'none' | 'pending' | 'verified' | 'rejected';
 export type WorkFormat = 'remote' | 'office' | 'hybrid';
 export type EmploymentType = 'full' | 'part' | 'project' | 'internship';
-export type VacancyStatus = 'draft' | 'published' | 'archived';
+export type VacancyStatus = 'draft' | 'submitted' | 'published' | 'archived';
 export type ApplicationStatus = 'new' | 'viewed' | 'accepted' | 'rejected' | 'withdrawn';
 export type DealStatus = 'negotiating' | 'in_progress' | 'delivered' | 'closed' | 'cancelled';
 export type ReportTargetType = 'vacancy' | 'message' | 'user' | 'deal';
@@ -96,6 +96,7 @@ export interface AdminProfileRow extends Profile {
 
 export interface Company {
   id: string;
+  owner_id?: string | null;
   name: string;
   website: string | null;
   logo_url: string | null;
@@ -103,6 +104,14 @@ export interface Company {
   verification_status?: VerificationStatus;
   verification_note?: string | null;
   created_at?: string;
+  updated_at?: string;
+}
+
+export interface CompanyPrivate {
+  company_id: string;
+  verification_status: VerificationStatus;
+  verification_note: string | null;
+  updated_by?: string | null;
   updated_at?: string;
 }
 
@@ -272,6 +281,7 @@ export interface Sanction {
   lift_reason: string | null;
   appeal_note: string | null;
   created_by: string | null;
+  created_by_role?: UserRole;
   report_id: string | null;
   created_at: string;
 }
@@ -302,6 +312,8 @@ export interface RateLimitDoc {
   last_application_at?: string | null;
   last_report_at?: string | null;
   last_employer_request_at?: string | null;
+  last_deal_at?: string | null;
+  last_message_at?: string | null;
 }
 
 export interface CursorPage<T> {

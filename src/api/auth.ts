@@ -55,13 +55,13 @@ async function ensureOwnProfileDocs(
   const batch = fs.writeBatch(db);
   batch.set(userRef, {
     role: 'user',
-    display_name: cleanName,
+    display_name: cleanName ?? 'User',
     banned: false,
     banned_until: null,
     ban_reason: null,
-    adult_confirmed_at: null,
-    terms_accepted_at: null,
-    terms_version: null,
+    adult_confirmed_at: now,
+    terms_accepted_at: now,
+    terms_version: '1.0',
     locale,
     account_status: 'active',
     deletion_requested_at: null,
@@ -426,6 +426,7 @@ export async function createStaffInviteRpc(params: {
   const actorRole = String(mySnap.data()?.role ?? 'user');
 
   const inviteRef = fs.doc(db, 'staffInvites', emailLower);
+  const auditRef = fs.doc(fs.collection(db, 'auditLog'));
   const batch = fs.writeBatch(db);
   batch.set(inviteRef, {
     email_normalized: emailLower,
@@ -438,9 +439,10 @@ export async function createStaffInviteRpc(params: {
     revoked_at: null,
     note: params.note?.trim().slice(0, 300) || null,
     confirm_superadmin: Boolean(params.confirmSuperadmin),
+    audit_id: auditRef.id,
   });
   batch.set(
-    fs.doc(fs.collection(db, 'auditLog')),
+    auditRef,
     makeAuditPayload({
       actorId: user.uid,
       actorRole,
@@ -466,10 +468,11 @@ export async function revokeStaffInviteRpc(id: string): Promise<void> {
   const actorRole = String(mySnap.data()?.role ?? 'user');
   const now = fs.serverTimestamp();
 
+  const auditRef = fs.doc(fs.collection(db, 'auditLog'));
   const batch = fs.writeBatch(db);
-  batch.update(fs.doc(db, 'staffInvites', id), { revoked_at: now });
+  batch.update(fs.doc(db, 'staffInvites', id), { revoked_at: now, audit_id: auditRef.id });
   batch.set(
-    fs.doc(fs.collection(db, 'auditLog')),
+    auditRef,
     makeAuditPayload({
       actorId: user.uid,
       actorRole,
@@ -555,6 +558,7 @@ export async function reviewEmployerRequestRpc(
   const actorRole = String(mySnap.data()?.role ?? 'user');
   const now = fs.serverTimestamp();
 
+  const auditRef = fs.doc(fs.collection(db, 'auditLog'));
   const batch = fs.writeBatch(db);
   batch.update(reqRef, {
     status: decision,
@@ -567,27 +571,35 @@ export async function reviewEmployerRequestRpc(
     batch.update(fs.doc(db, 'users', targetUid), {
       role: 'employer',
       updated_at: now,
+      audit_id: auditRef.id,
     });
-    batch.set(fs.doc(fs.collection(db, 'companies')), {
+    const companyRef = fs.doc(fs.collection(db, 'companies'));
+    batch.set(companyRef, {
+      owner_id: targetUid,
       name: String(reqData.company_name ?? ''),
       website: (reqData.website as string | null) ?? null,
       logo_url: null,
       verified: false,
+      created_at: now,
+      updated_at: now,
+    });
+    batch.set(fs.doc(db, 'companiesPrivate', companyRef.id), {
+      company_id: companyRef.id,
       verification_status: 'pending',
       verification_note: null,
-      created_at: now,
+      updated_by: user.uid,
       updated_at: now,
     });
   }
 
   batch.set(
-    fs.doc(fs.collection(db, 'auditLog')),
+    auditRef,
     makeAuditPayload({
       actorId: user.uid,
       actorRole,
       action: `employer_request_${decision}`,
-      entity: 'employerRequests',
-      entityId: id,
+      entity: 'users',
+      entityId: decision === 'approved' ? targetUid : id,
       reason: note?.trim() || null,
       after: { decision, target_uid: targetUid },
       createdAt: now,

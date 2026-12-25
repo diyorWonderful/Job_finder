@@ -1,14 +1,14 @@
 rules_version = '2';
 
-// JobFinder Cloud Firestore Security Rules (Spark plan, zero Cloud Functions).
-// Principle: deny everything by default, allow explicitly with least privilege.
+// JobFinder Cloud Firestore Security Rules — FB3b hardened (Spark plan, zero Cloud Functions).
+// Principle: deny everything by default, explicit least-privilege + field whitelists + batch audits.
 // VERIFY: test against Firestore Emulator with `npm run test:rules` (Java 21+ required).
 service cloud.firestore {
   match /databases/{database}/documents {
 
     // =========================================================================
-    // HELPERS (every get/exists/getAfter counts toward Firestore limits:
-    //   10 calls per single-doc request, 20 calls per batch/transaction — VERIFY:)
+    // HELPERS (Firestore limits: 10 get/exists/getAfter per single request,
+    //   20 per batch/transaction — VERIFY: current docs at firebase.google.com)
     // =========================================================================
 
     function signedIn() {
@@ -27,6 +27,26 @@ service cloud.firestore {
         && request.auth.token.email is string
         ? request.auth.token.email.lower()
         : '';
+    }
+
+    function isValidRole(r) {
+      return r in ['user', 'employer', 'editor', 'moderator', 'admin', 'superadmin'];
+    }
+
+    function isStrLen(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStrLen(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isValidSlug(val) {
+      return val is string && val.matches('^[a-z0-9-]{3,80}$');
+    }
+
+    function isSafeOptionalUrl(val) {
+      return val == null || val == '' || (val is string && val.matches('^https://[^\\s]{3,300}$'));
     }
 
     function userDocPath(uid) {
@@ -74,35 +94,50 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
-    // Only invoked via short-circuit when min_age < 18 to avoid unnecessary get() reads
+    // Only evaluated via short-circuit when min_age < 18 to save Firestore reads
     function teenStageEnabled() {
       let p = /databases/$(database)/documents/siteSettings/public;
       return exists(p) && get(p).data.teen_stage_enabled == true;
     }
 
-    // RE2-compatible contact & secret heuristic (no lookaheads or backreferences).
-    // NOTE: Heuristic defense only — cannot guarantee catching all obfuscated contacts.
+    // RE2-compatible contact & secret heuristic with (?is) flags (. matches \n and \r).
+    // NOTE: Heuristic only — obfuscation via letter-spacing, zero-width chars, or homoglyphs
+    // remains possible without server-side NLP moderation.
     function hasContactOrSecret(text) {
-      return text.matches('(?i).*(https?://|www\\.|t\\.me/|telegram|whatsapp|viber|instagram|@[a-z0-9_]{3,}|\\+?[0-9][0-9\\s().-]{7,}[0-9]|парол|parol|смс[\\s-]?код|sms[\\s-]?kod|код\\s+из|одноразов|cvv|пин[\\s-]?код).*');
+      return text.matches('(?is).*(https?://|www\\.|t\\.me/|wa\\.me/|telegram|телеграм|(?:^|[^a-zа-яё0-9])тг(?:[^a-zа-яё0-9]|$)|whatsapp|ватсап|вацап|viber|вайбер|instagram|инстаграм|@[a-z0-9_]{3,}|\\+?[0-9](?:[\\s().-]*[0-9]){7,}|парол|parol|смс[\\s-]*код|sms[\\s-]*kod|код\\s+из|одноразов|cvv|пин[\\s-]*код|pin[\\s-]*kod|kodni).*');
     }
 
-    function isSafeOptionalUrl(val) {
-      return val == null || val == '' || (val is string && val.matches('^https://[^\\s]+$'));
+    // Requires a matching auditLog entry created inside the exact same WriteBatch / Transaction
+    function hasBatchAudit(auditId, allowedActions, expectedEntity, expectedEntityId) {
+      let aPath = /databases/$(database)/documents/auditLog/$(auditId);
+      return auditId is string
+        && auditId.size() >= 1
+        && auditId.size() <= 128
+        && existsAfter(aPath)
+        && getAfter(aPath).data.actor_id == request.auth.uid
+        && getAfter(aPath).data.actor_role == myRole()
+        && getAfter(aPath).data.action in allowedActions
+        && getAfter(aPath).data.entity == expectedEntity
+        && getAfter(aPath).data.entity_id == expectedEntityId;
     }
 
     // Deterministic 10-minute readRequests buckets (VERIFY: int(request.time.toMillis() / 600000))
+    function currentBucket() {
+      return int(request.time.toMillis() / 600000);
+    }
+
     function readReqPath(targetType, targetId, bucket) {
       return /databases/$(database)/documents/readRequests/$(request.auth.uid + '_' + targetType + '_' + targetId + '_' + string(bucket));
     }
 
     function hasValidReadRequest(targetType, targetId) {
-      let b = int(request.time.toMillis() / 600000);
+      let b = currentBucket();
       return exists(readReqPath(targetType, targetId, b))
         || exists(readReqPath(targetType, targetId, b - 1));
     }
 
-    // Checks that the same write batch updates rateLimits/{uid}.{field} == request.time
-    // and enforces cooldownSeconds against the previous timestamp.
+    // Verifies that the same write batch updates rateLimits/{uid}.{field} == request.time
+    // and enforces cooldownSeconds since the previous action.
     function rateLimitUpdated(field, cooldownSeconds) {
       let rlPath = /databases/$(database)/documents/rateLimits/$(request.auth.uid);
       return signedIn()
@@ -115,12 +150,15 @@ service cloud.firestore {
         );
     }
 
-    // Validates atomic self-claim of staffInvites/{emailLower} in one batch
+    // Atomic invite claim: verified matching lowercase email, strictly UPGRADE role,
+    // and superadmin invites must also bump siteSettings/superadminCount in the same batch.
     function isValidInviteClaim(uid) {
       let email = emailLower();
       let invitePath = /databases/$(database)/documents/staffInvites/$(email);
+      let cPath = /databases/$(database)/documents/siteSettings/superadminCount;
       let inv = get(invitePath).data;
       let invAfter = getAfter(invitePath).data;
+      let curRank = roleRank(resource.data.role);
       return isOwner(uid)
         && verified()
         && email != ''
@@ -129,12 +167,22 @@ service cloud.firestore {
         && inv.used_at == null
         && inv.revoked_at == null
         && inv.expires_at > request.time
+        && isValidRole(inv.role)
+        && roleRank(inv.role) > curRank
         && request.resource.data.role == inv.role
         && invAfter.used_at == request.time
-        && invAfter.used_by == uid;
+        && invAfter.used_by == uid
+        && (
+          inv.role != 'superadmin'
+          || (
+            exists(cPath)
+            && getAfter(cPath).data.count == get(cPath).data.count + 1
+            && getAfter(cPath).data.target_uid == uid
+          )
+        );
     }
 
-    function isValidSuperadminCounterOnRoleChange() {
+    function isValidSuperadminCounterOnRoleChange(targetUid) {
       let cPath = /databases/$(database)/documents/siteSettings/superadminCount;
       let prevRole = resource.data.role;
       let nextRole = request.resource.data.role;
@@ -142,39 +190,64 @@ service cloud.firestore {
       let nextCount = getAfter(cPath).data.count;
       return (prevRole == 'superadmin' && nextRole == 'superadmin')
         || (prevRole != 'superadmin' && nextRole != 'superadmin')
-        || (prevRole == 'superadmin' && nextRole != 'superadmin' && prevCount >= 2 && nextCount == prevCount - 1)
-        || (prevRole != 'superadmin' && nextRole == 'superadmin' && nextCount == prevCount + 1);
+        || (prevRole == 'superadmin' && nextRole != 'superadmin'
+            && prevCount >= 2 && nextCount == prevCount - 1
+            && getAfter(cPath).data.target_uid == targetUid)
+        || (prevRole != 'superadmin' && nextRole == 'superadmin'
+            && nextCount == prevCount + 1
+            && getAfter(cPath).data.target_uid == targetUid);
+    }
+
+    function isValidDealTransition(prev, next, isApplicant, isOwnerUser, isMod) {
+      return (prev == 'negotiating' && next == 'in_progress' && (isApplicant || isOwnerUser || isMod))
+        || (prev == 'negotiating' && next == 'cancelled' && (isApplicant || isOwnerUser || isMod))
+        || (prev == 'in_progress' && next == 'delivered' && (isApplicant || isMod))
+        || (prev == 'in_progress' && next == 'cancelled' && (isApplicant || isOwnerUser || isMod))
+        || (prev == 'delivered' && next == 'closed' && (isOwnerUser || isMod))
+        || (prev == 'delivered' && next == 'cancelled' && (isApplicant || isOwnerUser || isMod));
     }
 
     // =========================================================================
-    // USERS (public/semi-public profile — NO e-mail stored here)
+    // USERS (no e-mail stored here; 18+ self-declaration required on create)
     // =========================================================================
     match /users/{uid} {
-      // Signed-in owner or staff can read; public cannot list users
       allow get: if isOwner(uid) || isStaff();
       allow list: if isStaff();
 
-      // Self-creation strictly as unbanned active 'user'
       allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly([
+          'role', 'display_name', 'banned', 'banned_until', 'ban_reason',
+          'adult_confirmed_at', 'terms_accepted_at', 'terms_version',
+          'locale', 'account_status', 'deletion_requested_at',
+          'created_at', 'updated_at', 'last_seen_at'
+        ])
+        && request.resource.data.keys().hasAll([
+          'role', 'display_name', 'banned', 'banned_until', 'ban_reason',
+          'adult_confirmed_at', 'terms_accepted_at', 'terms_version',
+          'locale', 'account_status', 'created_at', 'updated_at'
+        ])
         && request.resource.data.role == 'user'
+        && isStrLen(request.resource.data.display_name, 1, 60)
         && request.resource.data.banned == false
         && request.resource.data.banned_until == null
         && request.resource.data.ban_reason == null
+        && request.resource.data.adult_confirmed_at == request.time
+        && request.resource.data.terms_accepted_at == request.time
+        && isStrLen(request.resource.data.terms_version, 1, 32)
+        && request.resource.data.locale in ['ru', 'uz']
         && request.resource.data.account_status == 'active'
         && request.resource.data.created_at == request.time
         && request.resource.data.updated_at == request.time;
 
-      // Update branches:
-      // 1) Self-profile edit (cannot touch role, banned*, created_at)
-      // 2) Self-claim of verified staffInvite in atomic batch
-      // 3) Superadmin changing someone else's role with superadminCount guard
-      // 4) Moderator+ applying/lifting ban strictly on lower-rank user
-      // 5) Admin+ promoting user to employer during employerRequest approval
       allow update: if (
+          // 1) Self profile update (never touches role, banned*, created_at, audit_id)
           isOwner(uid)
-          && !request.resource.data.diff(resource.data).affectedKeys()
-            .hasAny(['role', 'banned', 'banned_until', 'ban_reason', 'created_at'])
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['display_name', 'locale', 'account_status', 'deletion_requested_at', 'last_seen_at', 'updated_at', 'adult_confirmed_at', 'terms_accepted_at', 'terms_version'])
           && request.resource.data.updated_at == request.time
+          && (!('display_name' in request.resource.data) || isStrLen(request.resource.data.display_name, 1, 60))
+          && (!('locale' in request.resource.data) || request.resource.data.locale in ['ru', 'uz'])
+          && request.resource.data.account_status in ['active', 'pending_deletion']
           && (
             request.resource.data.account_status != 'pending_deletion'
             || resource.data.role != 'superadmin'
@@ -183,81 +256,144 @@ service cloud.firestore {
           )
         )
         || (
+          // 2) Atomic verified invite claim (upgrade only)
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'updated_at'])
           && request.resource.data.updated_at == request.time
           && isValidInviteClaim(uid)
         )
         || (
+          // 3) Superadmin changing another user's role with superadminCount + auditLog in batch
           atLeast('superadmin')
           && !isOwner(uid)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'updated_at'])
+          && isValidRole(request.resource.data.role)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'updated_at', 'audit_id'])
           && request.resource.data.updated_at == request.time
-          && isValidSuperadminCounterOnRoleChange()
+          && isValidSuperadminCounterOnRoleChange(uid)
+          && hasBatchAudit(request.resource.data.audit_id, ['user_role_changed'], 'users', uid)
         )
         || (
+          // 4) Moderator+ applying/lifting ban strictly on lower rank with auditLog in batch
           atLeast('moderator')
           && !isOwner(uid)
           && roleRank(resource.data.role) < roleRank(myRole())
           && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['banned', 'banned_until', 'ban_reason', 'updated_at'])
+            .hasOnly(['banned', 'banned_until', 'ban_reason', 'updated_at', 'audit_id'])
+          && request.resource.data.banned is bool
+          && isOptStrLen(request.resource.data.ban_reason, 500)
           && request.resource.data.updated_at == request.time
+          && hasBatchAudit(request.resource.data.audit_id, ['user_banned', 'user_unbanned', 'sanction_applied', 'sanction_lifted'], 'users', uid)
         )
         || (
+          // 5) Admin+ approving employer request (user -> employer) with auditLog in batch
           atLeast('admin')
           && resource.data.role == 'user'
           && request.resource.data.role == 'employer'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'updated_at'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'updated_at', 'audit_id'])
           && request.resource.data.updated_at == request.time
+          && hasBatchAudit(request.resource.data.audit_id, ['employer_request_approved'], 'users', uid)
         );
 
       allow delete: if false;
     }
 
     // =========================================================================
-    // USERS PRIVATE (e-mail stored separately — never public)
+    // USERS PRIVATE (e-mail must match auth token email; strict whitelist)
     // =========================================================================
     match /usersPrivate/{uid} {
       allow get: if isOwner(uid)
         || (atLeast('admin') && hasValidReadRequest('user_email', uid));
       allow list: if false;
+
       allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'email_normalized', 'updated_at'])
+        && request.resource.data.keys().hasAll(['uid', 'email', 'email_normalized', 'updated_at'])
         && request.resource.data.uid == uid
+        && ('email' in request.auth.token)
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.email_normalized == emailLower()
         && request.resource.data.updated_at == request.time;
+
       allow delete: if isOwner(uid);
     }
 
     // =========================================================================
-    // COMPANIES & CATALOG
+    // COMPANIES (public whitelist only) & COMPANIES PRIVATE (staff only)
     // =========================================================================
     match /companies/{companyId} {
       allow read: if true;
-      allow create: if (isStaff() || atLeast('admin'))
-        && isSafeOptionalUrl(request.resource.data.logo_url)
+
+      allow create: if isStaff()
+        && request.resource.data.keys().hasOnly(['owner_id', 'name', 'website', 'logo_url', 'verified', 'created_at', 'updated_at'])
+        && request.resource.data.keys().hasAll(['name', 'verified', 'created_at', 'updated_at'])
+        && isStrLen(request.resource.data.name, 2, 160)
+        && (!('website' in request.resource.data) || isSafeOptionalUrl(request.resource.data.website))
+        && (!('logo_url' in request.resource.data) || isSafeOptionalUrl(request.resource.data.logo_url))
+        && request.resource.data.verified is bool
         && request.resource.data.created_at == request.time
         && request.resource.data.updated_at == request.time;
+
       allow update: if isStaff()
-        && isSafeOptionalUrl(request.resource.data.logo_url)
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['owner_id', 'name', 'website', 'logo_url', 'verified', 'updated_at'])
+        && isStrLen(request.resource.data.name, 2, 160)
+        && (!('website' in request.resource.data) || isSafeOptionalUrl(request.resource.data.website))
+        && (!('logo_url' in request.resource.data) || isSafeOptionalUrl(request.resource.data.logo_url))
+        && request.resource.data.verified is bool
+        && request.resource.data.updated_at == request.time;
+
+      allow delete: if atLeast('admin');
+    }
+
+    match /companiesPrivate/{companyId} {
+      allow read: if isStaff();
+      allow create, update: if isStaff()
+        && request.resource.data.keys().hasOnly(['company_id', 'verification_status', 'verification_note', 'updated_by', 'updated_at'])
+        && request.resource.data.company_id == companyId
+        && request.resource.data.verification_status in ['none', 'pending', 'verified', 'rejected']
+        && isOptStrLen(request.resource.data.verification_note, 1000)
+        && request.resource.data.updated_by == request.auth.uid
         && request.resource.data.updated_at == request.time;
       allow delete: if atLeast('admin');
     }
 
+    // =========================================================================
+    // CATALOG
+    // =========================================================================
     match /catalog/{kind} {
       allow read: if kind in ['categories', 'tags', 'cities'];
       allow create, update: if isStaff()
         && kind in ['categories', 'tags', 'cities']
+        && request.resource.data.keys().hasOnly(['items', 'updated_by', 'updated_at'])
+        && request.resource.data.items is list
+        && request.resource.data.items.size() <= 500
         && request.resource.data.updated_by == request.auth.uid
         && request.resource.data.updated_at == request.time;
       allow delete: if false;
     }
 
     // =========================================================================
-    // SLUGS (unique vacancy slug reservation)
+    // SLUGS (no squatting: must reserve together with vacancy in same batch)
     // =========================================================================
     match /slugs/{slug} {
       allow get: if true;
       allow list: if false;
-      allow create: if (isStaff() || (atLeast('employer') && notBanned()))
-        && request.resource.data.created_at == request.time;
+
+      allow create: if isValidSlug(slug)
+        && request.resource.data.keys().hasOnly(['vacancy_id', 'created_at'])
+        && request.resource.data.keys().hasAll(['vacancy_id', 'created_at'])
+        && isStrLen(request.resource.data.vacancy_id, 1, 128)
+        && request.resource.data.created_at == request.time
+        && existsAfter(/databases/$(database)/documents/vacancies/$(request.resource.data.vacancy_id))
+        && getAfter(/databases/$(database)/documents/vacancies/$(request.resource.data.vacancy_id)).data.slug == slug
+        && (
+          isStaff()
+          || (
+            atLeast('employer')
+            && notBanned()
+            && getAfter(/databases/$(database)/documents/vacancies/$(request.resource.data.vacancy_id)).data.owner_id == request.auth.uid
+          )
+        );
+
       allow update: if false;
       allow delete: if isStaff();
     }
@@ -275,8 +411,7 @@ service cloud.firestore {
         || isStaff()
         || (signedIn() && resource.data.owner_id == request.auth.uid);
 
-      // NOTE: valid_through > request.time is enforced on `get` and filtered on client for `list`
-      // to avoid clock-skew permission-denied errors and Firestore multi-inequality limits.
+      // valid_through is checked strictly on `get` and filtered on client for `list`
       allow list: if (
           resource.data.status == 'published'
           && resource.data.deleted_at == null
@@ -285,42 +420,71 @@ service cloud.firestore {
         || isStaff()
         || (signedIn() && resource.data.owner_id == request.auth.uid);
 
-      allow create: if (
+      allow create: if isValidSlug(request.resource.data.slug)
+        && request.resource.data.keys().hasOnly([
+          'slug', 'company_id', 'owner_id', 'title_ru', 'title_uz',
+          'summary_ru', 'summary_uz', 'description_ru', 'description_uz',
+          'requirements_ru', 'requirements_uz', 'conditions_ru', 'conditions_uz',
+          'work_format', 'employment_type', 'city',
+          'salary_min', 'salary_max', 'salary_currency', 'salary_visible',
+          'category', 'tags', 'search_tokens', 'min_age', 'status', 'is_demo',
+          'published_at', 'scheduled_at', 'valid_through', 'deleted_at',
+          'created_at', 'updated_at'
+        ])
+        && isStrLen(request.resource.data.title_ru, 1, 200)
+        && request.resource.data.status in ['draft', 'submitted', 'published', 'archived']
+        && request.resource.data.created_at == request.time
+        && request.resource.data.updated_at == request.time
+        && existsAfter(/databases/$(database)/documents/slugs/$(request.resource.data.slug))
+        && getAfter(/databases/$(database)/documents/slugs/$(request.resource.data.slug)).data.vacancy_id == vacancyId
+        && (
           isStaff()
-          && request.resource.data.created_at == request.time
-          && request.resource.data.updated_at == request.time
-        )
-        || (
-          atLeast('employer')
-          && notBanned()
-          && request.resource.data.owner_id == request.auth.uid
-          && request.resource.data.status == 'draft'
-          && request.resource.data.deleted_at == null
-          && request.resource.data.created_at == request.time
-          && request.resource.data.updated_at == request.time
+          || (
+            atLeast('employer')
+            && notBanned()
+            && request.resource.data.owner_id == request.auth.uid
+            && request.resource.data.status in ['draft', 'submitted']
+            && request.resource.data.deleted_at == null
+            && request.resource.data.company_id is string
+            && exists(/databases/$(database)/documents/companies/$(request.resource.data.company_id))
+            && get(/databases/$(database)/documents/companies/$(request.resource.data.company_id)).data.owner_id == request.auth.uid
+          )
         );
 
-      allow update: if (
+      allow update: if request.resource.data.updated_at == request.time
+        && request.resource.data.status in ['draft', 'submitted', 'published', 'archived']
+        && (
           isStaff()
-          && request.resource.data.updated_at == request.time
-        )
-        || (
-          atLeast('employer')
-          && notBanned()
-          && resource.data.owner_id == request.auth.uid
-          && resource.data.status == 'draft'
-          && request.resource.data.status == 'draft'
-          && request.resource.data.owner_id == resource.data.owner_id
-          && request.resource.data.updated_at == request.time
+          || (
+            atLeast('employer')
+            && notBanned()
+            && resource.data.owner_id == request.auth.uid
+            && resource.data.status in ['draft', 'submitted']
+            && request.resource.data.status in ['draft', 'submitted']
+            && request.resource.data.owner_id == resource.data.owner_id
+            && request.resource.data.slug == resource.data.slug
+            && request.resource.data.company_id == resource.data.company_id
+          )
         );
 
       allow delete: if atLeast('superadmin');
 
       match /revisions/{revId} {
         allow read: if isStaff();
-        allow create: if (isStaff() || (atLeast('employer') && notBanned()))
+        allow create: if request.resource.data.keys().hasOnly(['vacancy_id', 'version', 'snapshot', 'changed_by', 'created_at'])
+          && request.resource.data.keys().hasAll(['vacancy_id', 'version', 'snapshot', 'changed_by', 'created_at'])
+          && request.resource.data.vacancy_id == vacancyId
           && request.resource.data.changed_by == request.auth.uid
-          && request.resource.data.created_at == request.time;
+          && request.resource.data.created_at == request.time
+          && (
+            isStaff()
+            || (
+              atLeast('employer')
+              && notBanned()
+              && existsAfter(/databases/$(database)/documents/vacancies/$(vacancyId))
+              && getAfter(/databases/$(database)/documents/vacancies/$(vacancyId)).data.owner_id == request.auth.uid
+            )
+          );
         allow update: if false;
         allow delete: if atLeast('superadmin');
       }
@@ -328,42 +492,63 @@ service cloud.firestore {
 
     // =========================================================================
     // APPLICATIONS (composite id: {applicantUid}_{vacancyId})
+    // Read allowed ONLY to applicant, vacancy owner, and moderator+ (NOT editor)
     // =========================================================================
     match /applications/{appId} {
-      allow get: if signedIn() && (
+      allow get, list: if signedIn() && (
         resource.data.applicant_id == request.auth.uid
         || resource.data.owner_id == request.auth.uid
-        || isStaff()
-      );
-      allow list: if signedIn() && (
-        resource.data.applicant_id == request.auth.uid
-        || resource.data.owner_id == request.auth.uid
-        || isStaff()
+        || atLeast('moderator')
       );
 
       allow create: if notBanned()
+        && request.resource.data.keys().hasOnly([
+          'vacancy_id', 'applicant_id', 'owner_id', 'vacancy_slug',
+          'vacancy_title_ru', 'vacancy_title_uz', 'company_id', 'applicant_name',
+          'message', 'status', 'created_at', 'updated_at'
+        ])
+        && request.resource.data.keys().hasAll([
+          'vacancy_id', 'applicant_id', 'owner_id', 'message', 'status', 'created_at', 'updated_at'
+        ])
         && appId == request.auth.uid + '_' + request.resource.data.vacancy_id
         && request.resource.data.applicant_id == request.auth.uid
+        && request.resource.data.applicant_id != request.resource.data.owner_id
         && request.resource.data.status == 'new'
-        && request.resource.data.message is string
-        && request.resource.data.message.size() >= 1
-        && request.resource.data.message.size() <= 2000
+        && isStrLen(request.resource.data.message, 1, 2000)
         && request.resource.data.created_at == request.time
         && request.resource.data.updated_at == request.time
-        && rateLimitUpdated('last_application_at', 30);
-
-      allow update: if (
-          signedIn()
-          && resource.data.applicant_id == request.auth.uid
-          && request.resource.data.status == 'withdrawn'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updated_at'])
-          && request.resource.data.updated_at == request.time
+        && exists(/databases/$(database)/documents/vacancies/$(request.resource.data.vacancy_id))
+        && get(/databases/$(database)/documents/vacancies/$(request.resource.data.vacancy_id)).data.status == 'published'
+        && get(/databases/$(database)/documents/vacancies/$(request.resource.data.vacancy_id)).data.deleted_at == null
+        && (
+          get(/databases/$(database)/documents/vacancies/$(request.resource.data.vacancy_id)).data.valid_through == null
+          || get(/databases/$(database)/documents/vacancies/$(request.resource.data.vacancy_id)).data.valid_through > request.time
         )
-        || (
-          signedIn()
-          && (resource.data.owner_id == request.auth.uid || isStaff())
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updated_at'])
-          && request.resource.data.updated_at == request.time
+        && (
+          get(/databases/$(database)/documents/vacancies/$(request.resource.data.vacancy_id)).data.min_age >= 18
+          || teenStageEnabled()
+        )
+        && request.resource.data.owner_id == get(/databases/$(database)/documents/vacancies/$(request.resource.data.vacancy_id)).data.owner_id
+        && rateLimitUpdated('last_application_at', 120);
+
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updated_at'])
+        && request.resource.data.updated_at == request.time
+        && request.resource.data.status in ['new', 'viewed', 'accepted', 'rejected', 'withdrawn']
+        && (
+          (
+            signedIn()
+            && resource.data.applicant_id == request.auth.uid
+            && resource.data.status in ['new', 'viewed']
+            && request.resource.data.status == 'withdrawn'
+          )
+          || (
+            signedIn()
+            && (resource.data.owner_id == request.auth.uid || atLeast('moderator'))
+            && (
+              (resource.data.status == 'new' && request.resource.data.status in ['viewed', 'rejected'])
+              || (resource.data.status == 'viewed' && request.resource.data.status in ['accepted', 'rejected'])
+            )
+          )
         );
 
       allow delete: if false;
@@ -378,14 +563,29 @@ service cloud.firestore {
         || atLeast('moderator')
       );
 
-      allow create: if signedIn()
-        && notBanned()
-        && (request.auth.uid == request.resource.data.owner_id || isStaff())
+      allow create: if notBanned()
+        && request.resource.data.keys().hasOnly([
+          'application_id', 'status', 'deadline_at', 'deadline_proposed_by', 'deadline_confirmed',
+          'participant_uids', 'vacancy_id', 'vacancy_slug', 'vacancy_title_ru', 'vacancy_title_uz',
+          'owner_id', 'company_id', 'applicant_id', 'applicant_name', 'created_at', 'updated_at'
+        ])
+        && request.resource.data.keys().hasAll([
+          'application_id', 'status', 'deadline_confirmed', 'participant_uids',
+          'owner_id', 'applicant_id', 'created_at', 'updated_at'
+        ])
+        && dealId == request.resource.data.application_id
+        && exists(/databases/$(database)/documents/applications/$(dealId))
+        && get(/databases/$(database)/documents/applications/$(dealId)).data.status == 'accepted'
+        && request.resource.data.applicant_id == get(/databases/$(database)/documents/applications/$(dealId)).data.applicant_id
+        && request.resource.data.owner_id == get(/databases/$(database)/documents/applications/$(dealId)).data.owner_id
+        && request.resource.data.applicant_id != request.resource.data.owner_id
+        && request.resource.data.participant_uids == [request.resource.data.applicant_id, request.resource.data.owner_id]
+        && (request.auth.uid == request.resource.data.owner_id || atLeast('moderator'))
         && request.resource.data.status == 'negotiating'
         && request.resource.data.deadline_confirmed == false
-        && request.resource.data.participant_uids is list
         && request.resource.data.created_at == request.time
-        && request.resource.data.updated_at == request.time;
+        && request.resource.data.updated_at == request.time
+        && rateLimitUpdated('last_deal_at', 30);
 
       allow update: if signedIn()
         && request.resource.data.updated_at == request.time
@@ -410,17 +610,29 @@ service cloud.firestore {
                 && resource.data.deadline_proposed_by != request.auth.uid
                 && request.resource.data.deadline_confirmed == true
               )
-              // Status update
+              // Strict forward status transition matrix
               || (
                 request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updated_at'])
-                && request.resource.data.status in ['negotiating', 'in_progress', 'delivered', 'closed', 'cancelled']
+                && isValidDealTransition(
+                  resource.data.status,
+                  request.resource.data.status,
+                  request.auth.uid == resource.data.applicant_id,
+                  request.auth.uid == resource.data.owner_id,
+                  false
+                )
               )
             )
           )
           || (
             atLeast('moderator')
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updated_at'])
-            && request.resource.data.status in ['negotiating', 'in_progress', 'delivered', 'closed', 'cancelled']
+            && isValidDealTransition(
+              resource.data.status,
+              request.resource.data.status,
+              false,
+              false,
+              true
+            )
           )
         );
 
@@ -432,7 +644,10 @@ service cloud.firestore {
           || atLeast('moderator')
         );
         allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['deal_id', 'actor_id', 'event_type', 'deadline_at', 'created_at'])
+          && request.resource.data.deal_id == dealId
           && request.resource.data.actor_id == request.auth.uid
+          && isStrLen(request.resource.data.event_type, 2, 64)
           && request.resource.data.created_at == request.time
           && (
             request.auth.uid in get(/databases/$(database)/documents/deals/$(dealId)).data.participant_uids
@@ -442,21 +657,21 @@ service cloud.firestore {
       }
 
       match /messages/{msgId} {
-        // Participants read freely; moderators ONLY with a fresh immutable readRequests record
         allow read: if signedIn() && (
           request.auth.uid in get(/databases/$(database)/documents/deals/$(dealId)).data.participant_uids
           || (atLeast('moderator') && hasValidReadRequest('deal_messages', dealId))
         );
 
         allow create: if notBanned()
+          && request.resource.data.keys().hasOnly(['deal_id', 'sender_id', 'body', 'created_at'])
+          && request.resource.data.keys().hasAll(['deal_id', 'sender_id', 'body', 'created_at'])
           && request.auth.uid in get(/databases/$(database)/documents/deals/$(dealId)).data.participant_uids
           && request.resource.data.deal_id == dealId
           && request.resource.data.sender_id == request.auth.uid
-          && request.resource.data.body is string
-          && request.resource.data.body.size() >= 1
-          && request.resource.data.body.size() <= 2000
+          && isStrLen(request.resource.data.body, 1, 2000)
           && !hasContactOrSecret(request.resource.data.body)
-          && request.resource.data.created_at == request.time;
+          && request.resource.data.created_at == request.time
+          && rateLimitUpdated('last_message_at', 3);
 
         allow update, delete: if false;
       }
@@ -472,52 +687,83 @@ service cloud.firestore {
       );
 
       allow create: if notBanned()
+        && request.resource.data.keys().hasOnly(['reporter_id', 'target_type', 'target_id', 'reason', 'details', 'status', 'created_at', 'updated_at'])
+        && request.resource.data.keys().hasAll(['reporter_id', 'target_type', 'target_id', 'reason', 'status', 'created_at', 'updated_at'])
         && request.resource.data.reporter_id == request.auth.uid
+        && request.resource.data.target_type in ['vacancy', 'message', 'user', 'deal']
+        && isStrLen(request.resource.data.target_id, 1, 128)
+        && request.resource.data.reason in ['contacts', 'prepayment', 'scam', 'harassment', 'other']
+        && (!('details' in request.resource.data) || isOptStrLen(request.resource.data.details, 500))
         && request.resource.data.status == 'open'
-        && (request.resource.data.details == null || (request.resource.data.details is string && request.resource.data.details.size() <= 500))
         && request.resource.data.created_at == request.time
         && request.resource.data.updated_at == request.time
         && rateLimitUpdated('last_report_at', 60);
 
       allow update: if atLeast('moderator')
-        && request.resource.data.updated_at == request.time
-        && request.resource.data.status in ['open', 'in_review', 'resolved', 'dismissed'];
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'resolution', 'resolved_by', 'resolved_at', 'updated_at'])
+        && request.resource.data.status in ['open', 'in_review', 'resolved', 'dismissed']
+        && (!('resolution' in request.resource.data) || isOptStrLen(request.resource.data.resolution, 500))
+        && request.resource.data.updated_at == request.time;
 
       allow delete: if false;
     }
 
     // =========================================================================
-    // SANCTIONS
+    // SANCTIONS (batch audit required; cannot lift sanction from higher role)
     // =========================================================================
     match /sanctions/{sanctionId} {
       allow read: if signedIn() && (
         resource.data.user_id == request.auth.uid
         || atLeast('moderator')
       );
+
       allow create: if atLeast('moderator')
+        && request.resource.data.keys().hasOnly([
+          'user_id', 'kind', 'reason', 'expires_at', 'lifted_at', 'lifted_by',
+          'lift_reason', 'appeal_note', 'created_by', 'created_by_role',
+          'report_id', 'created_at', 'updated_at', 'audit_id'
+        ])
         && request.resource.data.created_by == request.auth.uid
-        && request.resource.data.reason is string
-        && request.resource.data.reason.size() >= 10
-        && request.resource.data.created_at == request.time;
+        && request.resource.data.created_by_role == myRole()
+        && request.resource.data.kind in ['warning', 'temp_ban', 'ban']
+        && isStrLen(request.resource.data.reason, 10, 500)
+        && request.resource.data.created_at == request.time
+        && request.resource.data.updated_at == request.time
+        && hasBatchAudit(request.resource.data.audit_id, ['sanction_applied'], 'sanctions', sanctionId);
+
       allow update: if atLeast('moderator')
+        && roleRank(myRole()) >= roleRank(resource.data.created_by_role)
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['lifted_by', 'lifted_at', 'updated_at', 'audit_id'])
         && request.resource.data.lifted_by == request.auth.uid
-        && request.resource.data.lifted_at == request.time;
+        && request.resource.data.lifted_at == request.time
+        && request.resource.data.updated_at == request.time
+        && hasBatchAudit(request.resource.data.audit_id, ['sanction_lifted'], 'sanctions', sanctionId);
+
       allow delete: if false;
     }
 
     // =========================================================================
-    // STAFF INVITES (doc id = normalized lowercase e-mail)
+    // STAFF INVITES (lowercase id, batch audit, strict upgrade on claim)
     // =========================================================================
     match /staffInvites/{emailId} {
       allow get: if atLeast('admin') || (verified() && emailLower() == emailId);
       allow list: if atLeast('admin');
 
       allow create: if atLeast('admin')
+        && emailId == emailId.lower()
         && emailId == request.resource.data.email_normalized
+        && request.resource.data.keys().hasOnly([
+          'email_normalized', 'role', 'invited_by', 'created_at', 'expires_at',
+          'used_at', 'used_by', 'revoked_at', 'note', 'confirm_superadmin', 'audit_id'
+        ])
+        && isValidRole(request.resource.data.role)
         && request.resource.data.invited_by == request.auth.uid
         && request.resource.data.used_at == null
         && request.resource.data.used_by == null
         && request.resource.data.revoked_at == null
+        && (!('note' in request.resource.data) || isOptStrLen(request.resource.data.note, 300))
         && request.resource.data.created_at == request.time
         && request.resource.data.expires_at > request.time
         && request.resource.data.expires_at <= request.time + duration.value(14, 'd')
@@ -526,12 +772,14 @@ service cloud.firestore {
           || (atLeast('superadmin')
             && request.resource.data.role == 'superadmin'
             && request.resource.data.confirm_superadmin == true)
-        );
+        )
+        && hasBatchAudit(request.resource.data.audit_id, ['staff_invite_created'], 'staffInvites', emailId);
 
       allow update: if (
           atLeast('admin')
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revoked_at'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revoked_at', 'audit_id'])
           && request.resource.data.revoked_at == request.time
+          && hasBatchAudit(request.resource.data.audit_id, ['staff_invite_revoked'], 'staffInvites', emailId)
         )
         || (
           verified()
@@ -558,21 +806,24 @@ service cloud.firestore {
       );
 
       allow create: if notBanned()
+        && request.resource.data.keys().hasOnly([
+          'user_id', 'company_name', 'website', 'details', 'status',
+          'reviewed_by', 'reviewed_at', 'review_note', 'created_at'
+        ])
         && request.resource.data.user_id == request.auth.uid
         && request.resource.data.status == 'pending'
-        && request.resource.data.company_name is string
-        && request.resource.data.company_name.size() >= 2
-        && request.resource.data.company_name.size() <= 160
-        && request.resource.data.details is string
-        && request.resource.data.details.size() >= 10
-        && request.resource.data.details.size() <= 1000
+        && isStrLen(request.resource.data.company_name, 2, 160)
+        && isStrLen(request.resource.data.details, 10, 1000)
         && isSafeOptionalUrl(request.resource.data.website)
         && request.resource.data.created_at == request.time
         && rateLimitUpdated('last_employer_request_at', 300);
 
       allow update: if resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'reviewed_by', 'reviewed_at', 'review_note'])
         && request.resource.data.reviewed_by == request.auth.uid
         && request.resource.data.reviewed_at == request.time
+        && (!('review_note' in request.resource.data) || isOptStrLen(request.resource.data.review_note, 500))
         && (
           (request.resource.data.status == 'rejected' && atLeast('moderator'))
           || (request.resource.data.status == 'approved' && atLeast('admin'))
@@ -587,6 +838,13 @@ service cloud.firestore {
     match /faq/{faqId} {
       allow read: if resource.data.published == true || isStaff();
       allow create, update: if isStaff()
+        && request.resource.data.keys().hasOnly([
+          'question_ru', 'question_uz', 'answer_ru', 'answer_uz',
+          'sort_order', 'published', 'created_at', 'updated_at'
+        ])
+        && isStrLen(request.resource.data.question_ru, 1, 300)
+        && isStrLen(request.resource.data.answer_ru, 1, 2000)
+        && request.resource.data.published is bool
         && request.resource.data.updated_at == request.time;
       allow delete: if atLeast('admin');
     }
@@ -594,77 +852,150 @@ service cloud.firestore {
     match /announcements/{id} {
       allow read: if resource.data.active == true || isStaff();
       allow create, update: if isStaff()
+        && request.resource.data.keys().hasOnly([
+          'text_ru', 'text_uz', 'level', 'active',
+          'starts_at', 'ends_at', 'created_at', 'updated_at'
+        ])
+        && isStrLen(request.resource.data.text_ru, 1, 500)
+        && request.resource.data.level in ['info', 'warning']
+        && request.resource.data.active is bool
         && request.resource.data.updated_at == request.time;
       allow delete: if atLeast('admin');
     }
 
     // =========================================================================
-    // SITE SETTINGS & HISTORY
+    // SITE SETTINGS (admin+ arbitrary; superadmin protected flags;
+    //   superadminCount ONLY together with a real superadmin role change in batch)
     // =========================================================================
     match /siteSettings/{key} {
       allow read: if key == 'public' || isStaff();
+
       allow create, update: if (
           key == 'superadminCount'
-          && atLeast('superadmin')
+          && request.resource.data.keys().hasOnly(['count', 'target_uid', 'updated_at'])
           && request.resource.data.count is int
           && request.resource.data.count >= 1
+          && request.resource.data.target_uid is string
+          && exists(userDocPath(request.resource.data.target_uid))
+          && existsAfter(userDocPath(request.resource.data.target_uid))
+          && (
+            (
+              atLeast('superadmin')
+              && request.resource.data.target_uid != request.auth.uid
+              && (
+                (
+                  get(userDocPath(request.resource.data.target_uid)).data.role == 'superadmin'
+                  && getAfter(userDocPath(request.resource.data.target_uid)).data.role != 'superadmin'
+                  && resource != null
+                  && request.resource.data.count == resource.data.count - 1
+                )
+                || (
+                  get(userDocPath(request.resource.data.target_uid)).data.role != 'superadmin'
+                  && getAfter(userDocPath(request.resource.data.target_uid)).data.role == 'superadmin'
+                  && request.resource.data.count == (resource == null ? 0 : resource.data.count) + 1
+                )
+              )
+            )
+            || (
+              // Verified user accepting superadmin staff invite in same batch
+              verified()
+              && request.resource.data.target_uid == request.auth.uid
+              && get(userDocPath(request.auth.uid)).data.role != 'superadmin'
+              && getAfter(userDocPath(request.auth.uid)).data.role == 'superadmin'
+              && resource != null
+              && request.resource.data.count == resource.data.count + 1
+              && exists(/databases/$(database)/documents/staffInvites/$(emailLower()))
+              && get(/databases/$(database)/documents/staffInvites/$(emailLower())).data.role == 'superadmin'
+              && getAfter(/databases/$(database)/documents/staffInvites/$(emailLower())).data.used_by == request.auth.uid
+            )
+          )
         )
         || (
           key in ['public', 'teen_stage_enabled', 'legal_reviewed', 'indexing_enabled', 'require_mfa_staff']
           && atLeast('superadmin')
+          && request.resource.data.keys().hasOnly(['value', 'ok', 'teen_stage_enabled', 'updated_by', 'updated_at', 'audit_id'])
+          && hasBatchAudit(request.resource.data.audit_id, ['site_setting_updated'], 'siteSettings', key)
         )
         || (
           !(key in ['public', 'superadminCount', 'teen_stage_enabled', 'legal_reviewed', 'indexing_enabled', 'require_mfa_staff'])
-          && isStaff()
+          && atLeast('admin')
+          && request.resource.data.keys().hasOnly(['value', 'updated_by', 'updated_at', 'audit_id'])
+          && hasBatchAudit(request.resource.data.audit_id, ['site_setting_updated'], 'siteSettings', key)
         );
+
       allow delete: if false;
     }
 
     match /siteSettingsHistory/{id} {
       allow read: if atLeast('admin');
-      allow create: if isStaff()
+      allow create: if atLeast('admin')
+        && request.resource.data.keys().hasOnly(['key', 'before_value', 'after_value', 'updated_by', 'created_at'])
         && request.resource.data.updated_by == request.auth.uid
         && request.resource.data.created_at == request.time;
       allow update, delete: if false;
     }
 
     // =========================================================================
-    // AUDIT LOG (strictly append-only)
+    // AUDIT LOG (staff-only append-only, actor_role must match myRole())
     // =========================================================================
     match /auditLog/{logId} {
       allow read: if atLeast('admin');
-      allow create: if signedIn()
+      allow create: if isStaff()
+        && request.resource.data.keys().hasOnly([
+          'actor_id', 'actor_role', 'action', 'entity', 'entity_id',
+          'reason', 'before', 'after', 'created_at'
+        ])
+        && request.resource.data.keys().hasAll(['actor_id', 'actor_role', 'action', 'entity', 'created_at'])
         && request.resource.data.actor_id == request.auth.uid
+        && request.resource.data.actor_role == myRole()
+        && isStrLen(request.resource.data.action, 2, 64)
+        && isStrLen(request.resource.data.entity, 2, 64)
+        && (!('entity_id' in request.resource.data) || isOptStrLen(request.resource.data.entity_id, 128))
+        && (!('reason' in request.resource.data) || isOptStrLen(request.resource.data.reason, 500))
         && request.resource.data.created_at == request.time;
       allow update, delete: if false;
     }
 
     // =========================================================================
-    // READ REQUESTS (immutable justifications for reading others' messages/email)
+    // READ REQUESTS (exact current-bucket doc id + batch audit required)
     // =========================================================================
     match /readRequests/{reqId} {
       allow read: if atLeast('admin') || (signedIn() && resource.data.staff_uid == request.auth.uid);
+
       allow create: if atLeast('moderator')
+        && request.resource.data.keys().hasOnly(['staff_uid', 'target_type', 'target_id', 'reason', 'created_at', 'audit_id'])
+        && request.resource.data.keys().hasAll(['staff_uid', 'target_type', 'target_id', 'reason', 'created_at', 'audit_id'])
         && request.resource.data.staff_uid == request.auth.uid
         && request.resource.data.target_type in ['deal_messages', 'user_email']
-        && request.resource.data.reason is string
-        && request.resource.data.reason.size() >= 10
-        && request.resource.data.reason.size() <= 500
+        && isStrLen(request.resource.data.target_id, 1, 128)
+        && reqId == request.auth.uid + '_' + request.resource.data.target_type + '_' + request.resource.data.target_id + '_' + string(currentBucket())
+        && isStrLen(request.resource.data.reason, 10, 500)
         && request.resource.data.created_at == request.time
         && (
           request.resource.data.target_type == 'deal_messages'
           || atLeast('admin')
+        )
+        && hasBatchAudit(
+          request.resource.data.audit_id,
+          ['read_request_created', 'deal_messages_read_requested', 'user_email_reveal_requested'],
+          'readRequests',
+          reqId
         );
+
       allow update, delete: if false;
     }
 
     // =========================================================================
-    // RATE LIMITS (per-user cooldown timestamps)
+    // RATE LIMITS (per-user cooldown timestamps — strict whitelist)
     // =========================================================================
     match /rateLimits/{uid} {
       allow get: if isOwner(uid);
       allow list: if false;
       allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly([
+          'last_application_at', 'last_report_at', 'last_employer_request_at',
+          'last_deal_at', 'last_message_at'
+        ])
         && (
           !('last_application_at' in request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys())
           || request.resource.data.last_application_at == request.time
@@ -676,11 +1007,19 @@ service cloud.firestore {
         && (
           !('last_employer_request_at' in request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys())
           || request.resource.data.last_employer_request_at == request.time
+        )
+        && (
+          !('last_deal_at' in request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys())
+          || request.resource.data.last_deal_at == request.time
+        )
+        && (
+          !('last_message_at' in request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys())
+          || request.resource.data.last_message_at == request.time
         );
       allow delete: if false;
     }
 
-    // Default deny for anything unmatched
+    // Default deny
     match /{document=**} {
       allow read, write: if false;
     }

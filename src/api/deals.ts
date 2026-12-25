@@ -128,12 +128,15 @@ export async function sendDealMessage(dealId: string, body: string): Promise<Dea
 
   const msgRef = fs.doc(fs.collection(db, 'deals', dealId, 'messages'));
   const now = fs.serverTimestamp();
-  await fs.setDoc(msgRef, {
+  const batch = fs.writeBatch(db);
+  batch.set(msgRef, {
     deal_id: dealId,
     sender_id: user.uid,
     body: trimmed,
     created_at: now,
   });
+  batch.set(fs.doc(db, 'rateLimits', user.uid), { last_message_at: now }, { merge: true });
+  await batch.commit();
 
   return {
     id: msgRef.id,
@@ -182,8 +185,9 @@ export async function createDealRpc(applicationId: string): Promise<string | nul
 
   const applicantId = String(app.applicant_id ?? '');
   const ownerId = String(app.owner_id ?? user.uid);
-  const participants = Array.from(new Set([applicantId, ownerId].filter(Boolean)));
-  const dealRef = fs.doc(fs.collection(db, 'deals'));
+  const participants = [applicantId, ownerId];
+  // One deal per accepted application: dealId == applicationId
+  const dealRef = fs.doc(db, 'deals', applicationId);
   const eventRef = fs.doc(fs.collection(db, 'deals', dealRef.id, 'deadlineEvents'));
   const now = fs.serverTimestamp();
 
@@ -213,6 +217,7 @@ export async function createDealRpc(applicationId: string): Promise<string | nul
     deadline_at: null,
     created_at: now,
   });
+  batch.set(fs.doc(db, 'rateLimits', user.uid), { last_deal_at: now }, { merge: true });
   await batch.commit();
   return dealRef.id;
 }
@@ -400,6 +405,7 @@ export async function adminReadDealMessagesRpc(
   const mySnap = await fs.getDoc(fs.doc(db, 'users', user.uid));
   const actorRole = String(mySnap.data()?.role ?? 'user');
   const reqId = buildReadRequestDocId(user.uid, 'deal_messages', dealId);
+  const auditRef = fs.doc(fs.collection(db, 'auditLog'));
   const now = fs.serverTimestamp();
 
   const batch = fs.writeBatch(db);
@@ -409,15 +415,16 @@ export async function adminReadDealMessagesRpc(
     target_id: dealId,
     reason: trimmed.slice(0, 500),
     created_at: now,
+    audit_id: auditRef.id,
   });
   batch.set(
-    fs.doc(fs.collection(db, 'auditLog')),
+    auditRef,
     makeAuditPayload({
       actorId: user.uid,
       actorRole,
       action: 'deal_messages_read_requested',
-      entity: 'deals',
-      entityId: dealId,
+      entity: 'readRequests',
+      entityId: reqId,
       reason: trimmed.slice(0, 500),
       createdAt: now,
     })

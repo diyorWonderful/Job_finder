@@ -59,20 +59,42 @@ firebase use --add
 
 ## 4. Первый `superadmin` и начальные документы (вручную в консоли)
 
-На тарифе Spark нет серверного RPC `bootstrap_superadmin`. Консоль Firebase обходит `firestore.rules`, поэтому первичная инициализация делается один раз вручную:
+На тарифе Spark нет серверного RPC `bootstrap_superadmin`. Консоль Firebase обходит `firestore.rules`, поэтому первичная инициализация выполняется **один раз вручную** — точная схема проверяется автоматическим тестом `120. C12` в `tests/firestore.rules.test.ts`:
 
-1. Откройте сайт, зарегистрируйтесь через `/register` и **подтвердите почту** по ссылке из письма.
-2. В консоли Firebase → *Authentication → Users* скопируйте ваш `UID`.
-3. В *Firestore Database*:
-   - Откройте документ `users/{UID}` (создаётся при первом входе; если ещё нет — создайте) и установите:
-     - `role`: `"superadmin"` (string)
-     - `banned`: `false` (boolean)
-     - `account_status`: `"active"` (string)
-   - Создайте документ `siteSettings/superadminCount`:
-     - `count`: `1` (number)
-   - Создайте публичный документ `siteSettings/public` (используется страницей `/status`):
+1. Откройте *Firebase Console → Authentication → Users* и создайте или зарегистрируйте аккаунт владельца, **подтвердите почту** и скопируйте `UID` и точный `email`.
+2. В *Firestore Database* создайте следующие 5 документов (в точности с указанными типами полей):
+   - **`siteSettings/public`** (читает любой посетитель и `/status`):
      - `ok`: `true` (boolean)
      - `teen_stage_enabled`: `false` (boolean)
+     - `allowed_logo_domains`: `[]` (array of strings — пока Storage выключен, используются монограммы; домены добавляются сюда только решением владельца)
+   - **`siteSettings/superadminCount`**:
+     - `count`: `1` (number / int)
+     - `target_uid`: `"<UID владельца>"` (string)
+     - `updated_at`: текущий `timestamp`
+   - **`users/<UID владельца>`**:
+     - `role`: `"superadmin"` (string)
+     - `display_name`: `"<Имя без зарезервированных слов>"` (string, 1–60 символов; нельзя использовать `admin`, `moderator`, `support`, `jobfinder`, `админ`, `модератор`, `поддержка`, `администрация`)
+     - `banned`: `false` (boolean)
+     - `banned_until`: `null`
+     - `ban_reason`: `null`
+     - `adult_confirmed_at`: текущий `timestamp`
+     - `terms_accepted_at`: текущий `timestamp`
+     - `terms_version`: `"1.0"` (string)
+     - `locale`: `"ru"` (string, `"ru"` или `"uz"`)
+     - `account_status`: `"active"` (string)
+     - `deletion_requested_at`: `null`
+     - `created_at`: текущий `timestamp`
+     - `updated_at`: текущий `timestamp`
+   - **`publicProfiles/<UID владельца>`**:
+     - `display_name`: `"<то же имя>"` (string)
+     - `updated_at`: текущий `timestamp`
+   - **`usersPrivate/<UID владельца>`**:
+     - `uid`: `"<UID владельца>"` (string)
+     - `email`: `"<email владельца>"` (string)
+     - `email_normalized`: `"<email в нижнем регистре>"` (string)
+     - `updated_at`: текущий `timestamp`
+
+3. После этого владелец может войти на сайт, приглашать второго `superadmin` (через `staffInvites` + `auditLog` в батче, с недавним входом `auth_time <= 300с`), менять роли при `count >= 2`, а последнего оставшегося `superadmin` понизить или пометить на удаление нельзя.
 
 ---
 

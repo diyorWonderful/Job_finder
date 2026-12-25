@@ -200,13 +200,8 @@ export async function createDealRpc(applicationId: string): Promise<string | nul
     deadline_confirmed: false,
     participant_uids: participants,
     vacancy_id: (app.vacancy_id as string | null) ?? null,
-    vacancy_slug: (app.vacancy_slug as string | null) ?? null,
-    vacancy_title_ru: (app.vacancy_title_ru as string | null) ?? null,
-    vacancy_title_uz: (app.vacancy_title_uz as string | null) ?? null,
     owner_id: ownerId,
-    company_id: (app.company_id as string | null) ?? null,
     applicant_id: applicantId,
-    applicant_name: (app.applicant_name as string | null) ?? null,
     created_at: now,
     updated_at: now,
   });
@@ -386,11 +381,14 @@ export async function fetchAllDealsAdmin(pageSize = 50): Promise<DealWithDetails
 /**
  * Spark audited read:
  * 1) Creates immutable readRequests/{staffUid}_deal_messages_{dealId}_{bucket} + auditLog in a batch.
+ *    NOTE (FB3c): Moderators MUST pass an open/in_review `reportId` targeting this deal or its message.
+ *    Admins/superadmins may omit `reportId`. Client must hold recent auth_time (<= 300s).
  * 2) Reads messages; firestore.rules verifies the fresh readRequest exists.
  */
 export async function adminReadDealMessagesRpc(
   dealId: string,
-  reason: string
+  reason: string,
+  reportId?: string | null
 ): Promise<DealMessage[]> {
   const trimmed = reason.trim();
   if (trimmed.length < 10) {
@@ -408,15 +406,20 @@ export async function adminReadDealMessagesRpc(
   const auditRef = fs.doc(fs.collection(db, 'auditLog'));
   const now = fs.serverTimestamp();
 
-  const batch = fs.writeBatch(db);
-  batch.set(fs.doc(db, 'readRequests', reqId), {
+  const reqPayload: Record<string, unknown> = {
     staff_uid: user.uid,
     target_type: 'deal_messages',
     target_id: dealId,
     reason: trimmed.slice(0, 500),
     created_at: now,
     audit_id: auditRef.id,
-  });
+  };
+  if (reportId) {
+    reqPayload.report_id = reportId;
+  }
+
+  const batch = fs.writeBatch(db);
+  batch.set(fs.doc(db, 'readRequests', reqId), reqPayload);
   batch.set(
     auditRef,
     makeAuditPayload({

@@ -60,14 +60,19 @@ export function mapProfileDoc(id: string, data: Record<string, unknown>): Profil
 }
 
 /**
- * Client-side mirror of the RE2 contact/secret filter in firestore.rules.
+ * Client-side mirror of the RE2 contact/secret filter in firestore.rules (FB3c).
+ * Uses format-based phone matching so money sums, dates, versions, and SKUs pass.
  * NOTE: This is only a UX pre-check; real enforcement lives in firestore.rules.
  */
-const CONTACT_RE =
-  /(https?:\/\/|www\.|t\.me\/|telegram|whatsapp|viber|instagram|@[\w]{3,}|\+?[\d][\d\s().-]{7,}[\d]|парол|пароль|parol|смс[\s-]?код|sms[\s-]?kod|код\s+из|одноразов|cvv|пин[\s-]?код)/i;
+const CONTACT_LINK_OR_MSG_RE =
+  /(https?:\/\/|www\.|t\.me\/|wa\.me\/|telegram|телеграм|(?:^|[^a-zа-яё0-9])тг(?:[^a-zа-яё0-9]|$)|whatsapp|ватсап|вацап|viber|вайбер|instagram|инстаграм|@[a-z0-9_]{3,})/i;
+const PHONE_FORMAT_RE =
+  /(?:^|[^0-9+])\+[1-9][0-9]{0,2}[\s()-]*(?:[0-9][\s()-]*){7,13}[0-9](?:$|[^0-9])|(?:^|[^0-9])998[\s()-]*[0-9]{2}[\s()-]*[0-9]{3}[\s()-]*[0-9]{2}[\s()-]*[0-9]{2}(?:$|[^0-9])|(?:^|[^0-9])\(?[0-9]{2}\)?[\s-]+[0-9]{3}[\s-]+[0-9]{2}[\s-]+[0-9]{2}(?:$|[^0-9])|(?:^|[^0-9])[78][\s-]+\(?[0-9]{3}\)?[\s-]+[0-9]{3}[\s-]+[0-9]{2}[\s-]+[0-9]{2}(?:$|[^0-9])/is;
+const SECRET_RE =
+  /(парол|parol|смс[\s-]*код|sms[\s-]*kod|код\s+из|одноразов|cvv|пин[\s-]*код|pin[\s-]*kod|kodni)/i;
 
 export function containsBlockedContact(text: string): boolean {
-  return CONTACT_RE.test(text);
+  return CONTACT_LINK_OR_MSG_RE.test(text) || PHONE_FORMAT_RE.test(text) || SECRET_RE.test(text);
 }
 
 export function makeAuditPayload(params: {

@@ -234,6 +234,10 @@ export async function listProfilesAdmin(pageSize = 50): Promise<AdminProfileRow[
   }));
 }
 
+/**
+ * Requires recent re-authentication (`auth_time <= 300s`) via `ensureRecentReauth()` (FB3c).
+ * VERIFY: wire re-auth password prompt in FB4/FB5 admin UI before invoking.
+ */
 export async function revealUserEmail(userId: string, reason: string): Promise<string> {
   const trimmed = reason.trim();
   if (trimmed.length < 10) throw new Error('REASON_REQUIRED');
@@ -277,6 +281,10 @@ export async function revealUserEmail(userId: string, reason: string): Promise<s
   return privSnap.exists() ? String(privSnap.data()?.email ?? '') : '';
 }
 
+/**
+ * Requires recent re-authentication (`auth_time <= 300s`) via `ensureRecentReauth()` (FB3c).
+ * VERIFY: wire re-auth password prompt in FB4/FB5 admin UI before invoking.
+ */
 export async function updateUserRole(
   id: string,
   role: UserRole,
@@ -330,6 +338,10 @@ export async function updateUserRole(
   });
 }
 
+/**
+ * Requires recent re-authentication (`auth_time <= 300s`) via `ensureRecentReauth()` (FB3c).
+ * VERIFY: wire re-auth password prompt in FB4/FB5 admin UI before invoking.
+ */
 export async function applySanctionRpc(
   userId: string,
   kind: SanctionKind,
@@ -410,6 +422,9 @@ export async function applySanctionRpc(
   return sRef.id;
 }
 
+/**
+ * Requires recent re-authentication (`auth_time <= 300s`) via `ensureRecentReauth()` (FB3c).
+ */
 export async function liftSanctionRpc(sanctionId: string, reason: string): Promise<void> {
   const trimmed = reason.trim();
   if (trimmed.length < 10) throw new Error('REASON_REQUIRED');
@@ -621,6 +636,10 @@ export async function fetchSiteSettings(): Promise<SiteSetting[]> {
   });
 }
 
+/**
+ * Requires recent re-authentication (`auth_time <= 300s`) via `ensureRecentReauth()` (FB3c).
+ * VERIFY: wire re-auth password prompt in FB4/FB5 admin UI before invoking.
+ */
 export async function upsertSiteSetting(key: string, value: unknown): Promise<void> {
   const auth = await requireFirebaseAuth();
   const db = await requireFirebaseDb();

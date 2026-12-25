@@ -79,16 +79,13 @@ export async function submitApplication(vacancyId: string, message: string): Pro
     vacancy_id: vacancyId,
     applicant_id: user.uid,
     owner_id: (vData.owner_id as string | null) ?? null,
-    vacancy_slug: String(vData.slug ?? ''),
-    vacancy_title_ru: String(vData.title_ru ?? ''),
-    vacancy_title_uz: (vData.title_uz as string | null) ?? null,
-    company_id: (vData.company_id as string | null) ?? null,
-    applicant_name: (uSnap.data()?.display_name as string | null) ?? null,
     message: message.trim().slice(0, 2000),
     status: 'new' as ApplicationStatus,
     created_at: now,
     updated_at: now,
   };
+
+  void uSnap;
 
   const batch = fs.writeBatch(db);
   batch.set(appRef, payload);

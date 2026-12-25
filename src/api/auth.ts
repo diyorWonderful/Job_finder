@@ -49,13 +49,14 @@ async function ensureOwnProfileDocs(
   }
 
   const now = fs.serverTimestamp();
-  const cleanName = defaults?.displayName?.trim().slice(0, 60) || null;
+  const cleanName = defaults?.displayName?.trim().slice(0, 60) || 'User';
   const locale: 'ru' | 'uz' = defaults?.locale === 'uz' ? 'uz' : 'ru';
+  const pubRef = fs.doc(db, 'publicProfiles', user.uid);
 
   const batch = fs.writeBatch(db);
   batch.set(userRef, {
     role: 'user',
-    display_name: cleanName ?? 'User',
+    display_name: cleanName,
     banned: false,
     banned_until: null,
     ban_reason: null,
@@ -68,6 +69,10 @@ async function ensureOwnProfileDocs(
     created_at: now,
     updated_at: now,
     last_seen_at: now,
+  });
+  batch.set(pubRef, {
+    display_name: cleanName,
+    updated_at: now,
   });
 
   if (user.email) {
@@ -179,13 +184,36 @@ export async function updateUserPassword(newPassword: string): Promise<void> {
   await authMod.updatePassword(auth.currentUser, newPassword);
 }
 
+/**
+ * Re-authenticates current user and forces ID token refresh so `auth_time` claim
+ * is updated for firestore.rules `recentAuth()` (<= 300s).
+ * VERIFY: verify `auth_time` refreshes on live Firebase Auth after getIdToken(true).
+ */
 export async function reauthenticateWithPassword(password: string): Promise<void> {
   const auth = await requireFirebaseAuth();
   const authMod = await getFirebaseAuthModule();
   const user = auth.currentUser;
   if (!user || !user.email) throw new Error('UNAUTHENTICATED');
   const credential = authMod.EmailAuthProvider.credential(user.email, password);
-  await authMod.reauthenticateWithCredential(user, credential);
+  const cred = await authMod.reauthenticateWithCredential(user, credential);
+  await cred.user.getIdToken(true);
+}
+
+/** Alias documented for privileged admin/staff flows (FB4/FB5). */
+export const ensureRecentReauth = reauthenticateWithPassword;
+
+export async function fetchPublicProfile(
+  uid: string
+): Promise<{ uid: string; display_name: string } | null> {
+  const db = await getFirebaseDb();
+  if (!db || !uid) return null;
+  const fs = await getFirebaseFirestoreModule();
+  const snap = await fs.getDoc(fs.doc(db, 'publicProfiles', uid));
+  if (!snap.exists()) return null;
+  return {
+    uid: snap.id,
+    display_name: String(snap.data()?.display_name ?? ''),
+  };
 }
 
 // Spark note: passwordless magic link is replaced with standard password reset / email login
@@ -215,15 +243,28 @@ export async function updateOwnProfile(patch: {
   const fs = await getFirebaseFirestoreModule();
   if (!auth.currentUser) throw new Error('UNAUTHENTICATED');
 
-  const safePatch: Record<string, unknown> = { updated_at: fs.serverTimestamp() };
-  if (patch.display_name !== undefined) {
-    safePatch.display_name = patch.display_name ? patch.display_name.trim().slice(0, 60) : null;
+  const now = fs.serverTimestamp();
+  const safePatch: Record<string, unknown> = { updated_at: now };
+  const cleanName =
+    patch.display_name !== undefined && patch.display_name !== null
+      ? patch.display_name.trim().slice(0, 60)
+      : undefined;
+  if (cleanName !== undefined && cleanName.length > 0) {
+    safePatch.display_name = cleanName;
   }
   if (patch.locale === 'ru' || patch.locale === 'uz') {
     safePatch.locale = patch.locale;
   }
 
-  await fs.updateDoc(fs.doc(db, 'users', auth.currentUser.uid), safePatch);
+  const batch = fs.writeBatch(db);
+  batch.update(fs.doc(db, 'users', auth.currentUser.uid), safePatch);
+  if (cleanName !== undefined && cleanName.length > 0) {
+    batch.set(fs.doc(db, 'publicProfiles', auth.currentUser.uid), {
+      display_name: cleanName,
+      updated_at: now,
+    });
+  }
+  await batch.commit();
 }
 
 export async function acceptTermsRpc(version: string, adult: boolean): Promise<void> {
@@ -403,6 +444,10 @@ export async function fetchMyEmployerRequests(): Promise<EmployerRequest[]> {
   });
 }
 
+/**
+ * Requires recent re-authentication (`auth_time <= 300s`) via `ensureRecentReauth()` (FB3c).
+ * VERIFY: wire re-auth password prompt in FB4/FB5 admin UI before invoking.
+ */
 export async function createStaffInviteRpc(params: {
   email: string;
   role: UserRole;
@@ -457,6 +502,9 @@ export async function createStaffInviteRpc(params: {
   return emailLower;
 }
 
+/**
+ * Requires recent re-authentication (`auth_time <= 300s`) via `ensureRecentReauth()` (FB3c).
+ */
 export async function revokeStaffInviteRpc(id: string): Promise<void> {
   const auth = await requireFirebaseAuth();
   const db = await requireFirebaseDb();
